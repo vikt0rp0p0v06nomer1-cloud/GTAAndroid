@@ -13,7 +13,7 @@ jobs:
         with:
           submodules: recursive
       - name: Fetch PPSSPP engine source
-        run: git clone --depth 1 https://github.com/hrydgard/ppsspp.git third_party/ppsspp
+        run: git clone --depth 1 --recurse-submodules --shallow-submodules https://github.com/hrydgard/ppsspp.git third_party/ppsspp
       - name: Engine revision
         id: engine
         run: echo "sha=$(git -C third_party/ppsspp rev-parse HEAD)" >> "$GITHUB_OUTPUT"
