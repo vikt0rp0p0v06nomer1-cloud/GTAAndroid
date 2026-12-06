@@ -201,10 +201,10 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
         private final String[] labels = {"STICK","↑","↓","←","→","L","R","△","○","×","□","START","SELECT"};
         private final String[] editorNames = {"STICK","ВВЕРХ","ВНИЗ","ВЛЕВО","ВПРАВО","L","ПРИЦЕЛ","ТРАНСПОРТ","АТАКА","БЕГ","ПРЫЖОК","СТАРТ","SELECT"};
         private int analogPointer = -1;
-        // Right-side swipe: hold L+R and steer the left analog stick by swipe direction.
+        // Right-side touch zone: keep L held for the entire touch while steering the left analog stick.
         private int evadeSwipePointer = -1;
         private float evadeSwipeStartX, evadeSwipeStartY;
-        private boolean evadeChordHeld = false;
+        private boolean evadeLHeld = false;
         private final Handler gestureHandler = new Handler(Looper.getMainLooper());
         private int gesturePointer = -1;
         private int gestureKey = -1;
@@ -483,7 +483,7 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
             int best=-1; float dist=Float.MAX_VALUE;
             for(int i=0;i<centers.length;i++) {
                 if(org.ppsspp.ppsspp.BuildConfig.IS_COD && i>=7 && i<=10) continue;
-                if(!editMode && (i==5 || i==6) && getSharedPreferences("gta_audio_video", MODE_PRIVATE).getBoolean("hide_lr_buttons", false)) continue;
+                if(!editMode && i==5 && getSharedPreferences("gta_audio_video", MODE_PRIVATE).getBoolean("hide_l_button", false)) continue;
                 float cx=(i==0 && analogPointer>=0 && dynamicBaseX>=0 ? dynamicBaseX : centers[i][0]*getWidth());
                 float cy=(i==0 && analogPointer>=0 && dynamicBaseY>=0 ? dynamicBaseY : centers[i][1]*getHeight());
                 float dx=x-cx, dy=y-cy;
@@ -512,7 +512,7 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
         private void beginEvadeSwipe(int pointer,float x,float y) {
             evadeSwipePointer=pointer; evadeSwipeStartX=x; evadeSwipeStartY=y;
             key(KeyEvent.KEYCODE_BUTTON_L1,true);
-            evadeChordHeld=true; setAnalog(0,0);
+            evadeLHeld=true; setAnalog(0,0);
         }
         private void updateEvadeSwipe(float x,float y) {
             float nx=(x-evadeSwipeStartX)/Math.max(dp(52),getWidth()*.17f);
@@ -526,9 +526,9 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
             NativeApp.joystickAxis(NativeApp.DEVICE_ID_PAD_0,analogAxes,analogValues,2);
         }
         private void endEvadeSwipe() {
-            if(evadeChordHeld) {
+            if(evadeLHeld) {
                 key(KeyEvent.KEYCODE_BUTTON_L1,false);
-                evadeChordHeld=false;
+                evadeLHeld=false;
             }
             evadeSwipePointer=-1; clearAnalog();
         }
