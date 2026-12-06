@@ -47,7 +47,7 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
         if(!prefs.getBoolean("fullscreen_fill_v1",false)) {
             prefs.edit().putBoolean("stretch",true).putBoolean("fullscreen_fill_v1",true).apply();
         }
-        if(!prefs.getBoolean("midrange_profile_v8",false)) {
+        if(!prefs.getBoolean("midrange_profile_v9",false)) {
             android.content.SharedPreferences.Editor e=prefs.edit();
             // Keep full texture/depth quality and native resolution. Disable optional MSAA;
             // let PPSSPP skip presentation frames only when the device falls behind.
@@ -61,7 +61,8 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
              .putBoolean("softwareSkinning",false)
              .putBoolean("mipmaps",true)
              .putBoolean("trueColor",true)
-             .putBoolean("midrange_profile_v8",true)
+             .putBoolean("autoFrameskip",true)
+             .putBoolean("midrange_profile_v9",true)
              .apply();
         }
         writeCustomSettings();
@@ -499,10 +500,26 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
             } else if(index==8) { // Circle: attack
                 p.setStrokeWidth(5); c.drawCircle(0,0,14,p);
                 p.setStrokeWidth(2); c.drawLine(-8,0,8,0,p);
-            } else if(index==9) { // Cross: sprint
-                p.setStrokeWidth(4); c.drawLine(-13,-13,13,13,p); c.drawLine(13,-13,-13,13,p);
-            } else if(index==10) { // Square: jump
-                p.setStrokeWidth(4); c.drawRect(-13,-13,13,13,p);
+            } else if(index==9) { // PSP Cross: saturated blue, beveled double-stroke glyph.
+                p.setStrokeCap(Paint.Cap.ROUND);
+                p.setStrokeJoin(Paint.Join.ROUND);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(8f); p.setColor(0xff071b38);
+                c.drawLine(-13,-13,13,13,p); c.drawLine(13,-13,-13,13,p);
+                p.setStrokeWidth(5.2f); p.setColor(0xff2789e8);
+                c.drawLine(-13,-13,13,13,p); c.drawLine(13,-13,-13,13,p);
+                p.setStrokeWidth(1.35f); p.setColor(0xffb9e2ff);
+                c.drawLine(-11,-14,11,8,p); c.drawLine(14,-11,-8,11,p);
+            } else if(index==10) { // PSP Square: vivid pink outline with a clean inner bevel.
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeJoin(Paint.Join.ROUND);
+                p.setStrokeWidth(7f); p.setColor(0xff3c102b);
+                c.drawRoundRect(-14,-14,14,14,1.5f,1.5f,p);
+                p.setStrokeWidth(4.8f); p.setColor(0xffe65b9d);
+                c.drawRoundRect(-14,-14,14,14,1.5f,1.5f,p);
+                p.setStrokeWidth(1.25f); p.setColor(0xffffc5e0);
+                c.drawLine(-10,-12,10,-12,p);
+                c.drawLine(-12,-10,-12,10,p);
             }
             c.restore();
         }
