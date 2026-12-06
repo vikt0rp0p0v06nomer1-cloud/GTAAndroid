@@ -1,32 +1,1045 @@
 package com.gta.stories;
 
-import android.content.Intent;
-import android.view.View;
+import android.graphics.Canvas;
 import android.graphics.Color;
-import android.os.Bundle;
+import android.graphics.Paint;
+import android.graphics.Typeface;
+import android.content.Context;
+import android.app.AlertDialog;
+import android.view.InputDevice;
+import android.hardware.input.InputManager;
+import android.widget.LinearLayout;
+import android.widget.SeekBar;
+import android.widget.TextView;
+import android.widget.Button;
+import android.widget.Toast;
+import android.graphics.drawable.GradientDrawable;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.util.Properties;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.os.Handler;
+import android.os.Looper;
+import android.widget.FrameLayout;
+import org.ppsspp.ppsspp.NativeApp;
 import org.ppsspp.ppsspp.PpssppActivity;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.util.HashMap;
+import java.util.Map;
 
-public class GameActivity extends PpssppActivity {
-    @Override public void onCreate(Bundle state) {
-        setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-        Intent incoming = getIntent();
-        if (incoming != null && incoming.getData() != null) {
-            Intent nativeIntent = new Intent(incoming);
-            nativeIntent.setClass(this, GameActivity.class);
-            setIntent(nativeIntent);
+public class GameActivity extends PpssppActivity implements InputManager.InputDeviceListener {
+    private TouchPad touchPad;
+    private InputManager inputManager;
+    private boolean externalPadConnected = false;
+
+    private void preparePpssppConfig() {
+        // v5 throughput profile: adaptive frame pacing and a deeper GPU queue
+        // help mid-range devices sustain speed under demanding scenes.
+        android.content.SharedPreferences prefs=getSharedPreferences(org.ppsspp.ppsspp.BuildConfig.IS_DUO ? "gta_audio_video_" + getSharedPreferences("game", MODE_PRIVATE).getString("selected_game", "chains") : "gta_audio_video",MODE_PRIVATE);
+        // One-time migration: fill the complete landscape viewport by default.
+        // Users can still disable stretching later from the in-game settings.
+        if(!prefs.getBoolean("fullscreen_fill_v1",false)) {
+            prefs.edit().putBoolean("stretch",true).putBoolean("fullscreen_fill_v1",true).apply();
         }
+        if(!prefs.getBoolean("midrange_profile_v6",false)) {
+            android.content.SharedPreferences.Editor e=prefs.edit();
+            // Adaptive skipping plus VSync and a short GPU queue improve frame pacing.
+            e.putInt("resolution",1)
+             .putInt("anisotropy",0)
+             .putInt("textureScale",0)
+             .putInt("textureType",0)
+             .putInt("msaa",0)
+             .putInt("frameskip",0)
+             .putInt("buffer",1)
+             .putInt("textureFilter",0)
+             .putInt("backend",1)
+             .putBoolean("autoFrameskip",true)
+             .putBoolean("vsync",true)
+             .putBoolean("highDepth",false)
+             .putBoolean("deposterize",false)
+             .putBoolean("smart2d",false)
+             .putBoolean("skipBufferEffects",true)
+             .putBoolean("hardwareTransform",true)
+             .putBoolean("softwareSkinning",false)
+             .putBoolean("mipmaps",false)
+             .putBoolean("trueColor",true)
+             .putBoolean("midrange_profile_v6",true)
+             .apply();
+        }
+        writeCustomSettings();
+    }
+
+    private void refreshGamepadState() {
+        boolean found = false;
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice d = InputDevice.getDevice(id);
+            if (d != null && ((d.getSources() & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD || (d.getSources() & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK)) { found = true; break; }
+        }
+        externalPadConnected = found;
+        if (touchPad != null) { if (found) touchPad.releaseAll(); touchPad.invalidate(); }
+    }
+
+    @Override public void onInputDeviceAdded(int id) { refreshGamepadState(); }
+    @Override public void onInputDeviceRemoved(int id) { refreshGamepadState(); }
+    @Override public void onInputDeviceChanged(int id) { refreshGamepadState(); }
+
+    @Override public void onResume() {
+        setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        super.onResume();
+        forceImmersiveLandscapeUi();
+        refreshGamepadState();
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) forceImmersiveLandscapeUi();
+    }
+
+    private void forceImmersiveLandscapeUi() {
+        final android.view.Window window = getWindow();
+        final View decor = window.getDecorView();
+
+        // Draw edge-to-edge and hide BOTH Android status and navigation bars.
+        // The previous legacy flags alone can leave an OEM status-bar strip visible.
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN);
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            android.view.WindowManager.LayoutParams attrs = window.getAttributes();
+            attrs.layoutInDisplayCutoutMode =
+                android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            window.setAttributes(attrs);
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false);
+            android.view.WindowInsetsController controller = window.getInsetsController();
+            if (controller != null) {
+                controller.setSystemBarsBehavior(
+                    android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                controller.hide(android.view.WindowInsets.Type.statusBars()
+                    | android.view.WindowInsets.Type.navigationBars());
+            }
+        }
+        decor.setSystemUiVisibility(
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION |
+            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
+            View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY |
+            View.SYSTEM_UI_FLAG_LOW_PROFILE);
+    }
+
+    // Block PPSSPP's native pause/stop shortcuts from controllers and Android Back.
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        int code = event.getKeyCode();
+        if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_BUTTON_L2 ||
+            code == KeyEvent.KEYCODE_BUTTON_MODE) return true;
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_BUTTON_L2 ||
+            keyCode == KeyEvent.KEYCODE_BUTTON_MODE) return true;
+        return super.onKeyDown(keyCode, event);
+    }
+
+    @Override public boolean onKeyUp(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_BUTTON_L2 ||
+            keyCode == KeyEvent.KEYCODE_BUTTON_MODE) return true;
+        return super.onKeyUp(keyCode, event);
+    }
+
+    @Override public void onBackPressed() {
+        // Intentionally consumed. Use the custom in-game menu instead.
+    }
+
+    @Override public void onPause() { if (touchPad != null) touchPad.releaseAll(); super.onPause(); }
+
+    @Override public void onCreate(android.os.Bundle state) {
+        setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        preparePpssppConfig();
         super.onCreate(state);
-        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
-        forceImmersive();
+        inputManager = (InputManager)getSystemService(Context.INPUT_SERVICE);
+        if (inputManager != null) inputManager.registerInputDeviceListener(this, null);
+        touchPad = new TouchPad();
+        addContentView(touchPad, new FrameLayout.LayoutParams(-1, -1, Gravity.TOP | Gravity.START));
     }
-    @Override public void onWindowFocusChanged(boolean focus) {
-        super.onWindowFocusChanged(focus);
-        if (focus) forceImmersive();
+
+    @Override public void onDestroy() {
+        if (touchPad != null) touchPad.releaseAll();
+        if (inputManager != null) inputManager.unregisterInputDeviceListener(this);
+        super.onDestroy();
     }
-    private void forceImmersive() {
-        getWindow().getDecorView().setSystemUiVisibility(
-            View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
-            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE |
-            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+
+    private final class TouchPad extends View {
+        private final Paint p = new Paint(3);
+        private final Map<Integer, Integer> held = new HashMap<>(); // pointer -> virtual button index
+        private final float[][] defaults = {
+            {.12f,.76f},{.25f,.68f},{.25f,.84f},{.19f,.76f},{.31f,.76f},
+            {.08f,.18f},{.92f,.18f},{.87f,.58f},{.94f,.68f},{.81f,.69f},{.88f,.80f},{.57f,.91f},{.43f,.91f}
+        };
+        private final float[][] centers = new float[13][2];
+        private final float[] sizes = new float[13];
+        // Per-action-button artwork: 0=steel, 1=etched, 2=bronze.
+        private final int[] textures = new int[13];
+        private boolean editMode = false;
+        private int selected = -1;
+        private float dragDx, dragDy;
+        private boolean grid = true;
+        private final int[] keys = {
+            -1, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1,
+            KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_BUTTON_B,
+            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_X,
+            KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_BUTTON_SELECT
+        };
+        private final String[] labels = {"STICK","↑","↓","←","→","L","R","△","○","×","□","START","SELECT"};
+        private final String[] editorNames = {"STICK","ВВЕРХ","ВНИЗ","ВЛЕВО","ВПРАВО","L","ПРИЦЕЛ","ТРАНСПОРТ","АТАКА","БЕГ","ПРЫЖОК","СТАРТ","SELECT"};
+        private int analogPointer = -1;
+        // Right-side swipe: hold L+R and steer the left analog stick by swipe direction.
+        private int evadeSwipePointer = -1;
+        private float evadeSwipeStartX, evadeSwipeStartY;
+        private boolean evadeChordHeld = false;
+        private final Handler gestureHandler = new Handler(Looper.getMainLooper());
+        private int gesturePointer = -1;
+        private int gestureKey = -1;
+        private float gestureStartX, gestureStartY, gestureCurrentX, gestureCurrentY, gestureMaxDistance;
+        private float swipeCenterX=.75f, swipeCenterY=.55f, swipeScale=1f;
+        private final int[] analogAxes = {MotionEvent.AXIS_X, MotionEvent.AXIS_Y};
+        private final float[] analogValues = {0f, 0f};
+        // PPSSPP maps its virtual right stick to Z/RZ, not RX/RY.
+        private final int[] cameraAxes = {MotionEvent.AXIS_Z, MotionEvent.AXIS_RZ};
+        private final float[] cameraValues = {0f, 0f};
+        private float knobX, knobY, dynamicBaseX=-1f, dynamicBaseY=-1f;
+        private float controlsOpacity = 0.82f;
+        private final String layoutPrefsName;
+
+        TouchPad() {
+            super(GameActivity.this);
+            setBackgroundColor(Color.TRANSPARENT);
+            // The activity window is already hardware accelerated; avoid a full-screen offscreen layer.
+            for (int i=0;i<centers.length;i++) { centers[i][0]=defaults[i][0]; centers[i][1]=defaults[i][1]; sizes[i]=1f; }
+            String selectedCollectionGame=getSharedPreferences("game", MODE_PRIVATE).getString("selected_game", "chains");
+            layoutPrefsName="gta_psp_layout";
+            android.content.SharedPreferences prefs = getSharedPreferences(layoutPrefsName, MODE_PRIVATE);
+            controlsOpacity=Math.max(.20f,Math.min(1f,getSharedPreferences("gta_audio_video",MODE_PRIVATE).getFloat("controls_opacity",.82f)));
+            setAlpha(controlsOpacity);
+            String saved = prefs.getString("positions", null);
+            if (saved != null) try {
+                JSONArray array = new JSONArray(saved);
+                for (int i=0;i<Math.min(centers.length,array.length());i++) {
+                    JSONObject item = array.getJSONObject(i);
+                    centers[i][0]=(float)item.optDouble("x",centers[i][0]);
+                    centers[i][1]=(float)item.optDouble("y",centers[i][1]);
+                    sizes[i]=Math.max(.65f,Math.min(1.65f,(float)item.optDouble("size",1f)));
+                    textures[i]=Math.max(0,Math.min(2,item.optInt("texture",0)));
+                }
+            } catch (Exception ignored) {}
+            swipeCenterX=prefs.getFloat("swipe_x",.75f);
+            swipeCenterY=prefs.getFloat("swipe_y",.55f);
+            swipeScale=Math.max(.65f,Math.min(1.5f,prefs.getFloat("swipe_scale",1f)));
+            if(!prefs.getBoolean("camera_zone_v2",false)) {
+                swipeCenterX=.75f; swipeCenterY=.55f; swipeScale=1f;
+                prefs.edit().putFloat("swipe_x",swipeCenterX).putFloat("swipe_y",swipeCenterY)
+                    .putFloat("swipe_scale",swipeScale).putBoolean("camera_zone_v2",true).apply();
+            }
+        }
+
+        private float fastX() { return getWidth() * .80f; }
+        private float fastY() { return getHeight() * .08f; }
+        private boolean inFastForward(float x,float y) {
+            float dx=x-fastX(), dy=y-fastY();
+            return dx*dx/(dp(42)*dp(42)) + dy*dy/(dp(17)*dp(17)) <= 1f;
+        }
+        private float menuX() { return getWidth() * .5f; }
+        private float menuY() { return dp(28); }
+        private float stopX() { return getWidth() - dp(54); }
+        private boolean inStop(float x,float y) { float dx=x-stopX(),dy=y-menuY(); return dx*dx+dy*dy<dp(23)*dp(23); }
+        private boolean inMenu(float x,float y) {
+            float dx=x-menuX(), dy=y-menuY();
+            return dx*dx+dy*dy < dp(39)*dp(39);
+        }
+        private void saveLayout() {
+            try {
+                JSONArray array = new JSONArray();
+                for (int i=0;i<centers.length;i++) {
+                    JSONObject item = new JSONObject();
+                    item.put("x", centers[i][0]);
+                    item.put("y", centers[i][1]);
+                    item.put("size", sizes[i]);
+                    item.put("texture", textures[i]);
+                    array.put(item);
+                }
+                getSharedPreferences(layoutPrefsName, MODE_PRIVATE).edit()
+                    .putString("positions", array.toString())
+                    .putFloat("swipe_x",swipeCenterX).putFloat("swipe_y",swipeCenterY)
+                    .putFloat("swipe_scale",swipeScale).apply();
+            } catch (org.json.JSONException ignored) {
+                // Keep the current layout in memory if serialization fails.
+            }
+        }
+
+        private float dp(float v) { return v * getResources().getDisplayMetrics().density; }
+        private float radius(int i) { return dp(i == 0 ? 43 : (i >= 1 && i <= 4 ? 23 : (i >= 5 && i <= 10 ? 27 : 22))) * sizes[i]; }
+
+        @Override protected void onDraw(Canvas c) {
+            super.onDraw(c);
+            if (editMode) {
+                p.setColor(Color.argb(90,0,0,0)); p.setStyle(Paint.Style.FILL);
+                c.drawRect(0,0,getWidth(),getHeight(),p);
+                if (grid) {
+                    p.setColor(Color.argb(45,255,255,255)); p.setStrokeWidth(dp(1));
+                    float step=dp(32);
+                    for(float x=0;x<getWidth();x+=step)c.drawLine(x,0,x,getHeight(),p);
+                    for(float y=0;y<getHeight();y+=step)c.drawLine(0,y,getWidth(),y,p);
+                }
+            }
+            if (!externalPadConnected || editMode) for (int i=0;i<labels.length;i++) {
+                if (org.ppsspp.ppsspp.BuildConfig.IS_COD && i>=7 && i<=10) continue;
+                if (!editMode && (i==5 || i==6) && getSharedPreferences("gta_audio_video", MODE_PRIVATE).getBoolean("hide_lr_buttons", false)) continue;
+                float x=(i==0 && analogPointer>=0 && dynamicBaseX>=0 ? dynamicBaseX : centers[i][0]*getWidth()), y=(i==0 && analogPointer>=0 && dynamicBaseY>=0 ? dynamicBaseY : centers[i][1]*getHeight()), r=radius(i);
+                boolean actionTexture = i >= 5 && i <= 10;
+                if (actionTexture) {
+                    p.setStyle(Paint.Style.FILL);
+                    int texture=textures[i];
+                    int top=texture==1?0xff555b63:(texture==2?0xff66503a:0xff45403d);
+                    int mid=texture==1?0xff202a35:(texture==2?0xff34251b:0xff171719);
+                    int edge=texture==1?0xff080d14:(texture==2?0xff120d09:0xff08090b);
+                    // Avoid allocating a RadialGradient for every button on every frame.
+                    p.setColor(mid); c.drawCircle(x,y,r,p);
+                    p.setColor(top); c.drawCircle(x-r*.22f,y-r*.28f,r*.56f,p);
+                    p.setColor(edge); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(1.2f)); c.drawCircle(x,y,r-dp(2),p);
+                    p.setStyle(Paint.Style.FILL);
+                    p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(2.2f));
+                    int trim=texture==1?0xff9eb4c6:(texture==2?0xffd0a15b:0xffaaa39a);
+                    p.setColor(editMode && selected==i ? Color.YELLOW : trim); c.drawCircle(x,y,r-dp(1),p);
+                    p.setStrokeWidth(dp(1)); p.setColor(texture==1?0xff42627a:(texture==2?0xffa86d31:0xff7e2427)); c.drawCircle(x,y,r-dp(4),p);
+                    p.setStyle(Paint.Style.FILL); p.setColor(0x18ffffff);
+                    c.drawCircle(x-r*.16f,y-r*.22f,r*.48f,p);
+                    boolean pressed = held.containsValue(keys[i]);
+                    if (pressed) {
+                        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(3));
+                        p.setColor(0xffd53a35); c.drawCircle(x,y,r-dp(2),p);
+                        p.setStyle(Paint.Style.FILL); p.setColor(0x55d52d2d);
+                        c.drawCircle(x,y,r-dp(5),p);
+                    }
+                    drawActionIcon(c,i,x,y,r*(pressed ? .91f : 1f),texture);
+                } else {
+                    p.setStyle(Paint.Style.FILL); p.setColor(Color.argb(editMode?190:105,30,35,45)); c.drawCircle(x,y,r,p);
+                    p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(2)); p.setColor(editMode && selected==i ? Color.YELLOW : Color.argb(190,225,215,195)); c.drawCircle(x,y,r,p);
+                }
+                if (!actionTexture) {
+                    p.setStyle(Paint.Style.FILL); p.setColor(Color.WHITE); p.setTypeface(Typeface.DEFAULT_BOLD);
+                    p.setTextAlign(Paint.Align.CENTER); p.setTextSize(dp(i==0?10:14)); c.drawText(labels[i],x,y+dp(5),p);
+                }
+                if (i==0) { p.setColor(Color.argb(210,245,190,95)); c.drawCircle(x+knobX*dp(22),y+knobY*dp(22),dp(15),p); p.setColor(Color.WHITE); }
+            }
+            if (org.ppsspp.ppsspp.BuildConfig.IS_COD && editMode) drawSwipeActionZone(c);
+            p.setStyle(Paint.Style.FILL); p.setColor(Color.argb(220,22,26,34));
+            c.drawRoundRect(menuX()-dp(36),menuY()-dp(12),menuX()+dp(36),menuY()+dp(12),dp(8),dp(8),p);
+            p.setColor(Color.WHITE); p.setTextAlign(Paint.Align.CENTER); p.setTypeface(Typeface.DEFAULT_BOLD); p.setTextSize(dp(9));
+            c.drawText(editMode ? "ГОТОВО" : "МЕНЮ",menuX(),menuY()+dp(3),p);
+            p.setColor(Color.argb(235,120,35,28)); c.drawRoundRect(stopX()-dp(22),menuY()-dp(12),stopX()+dp(22),menuY()+dp(12),dp(7),dp(7),p);
+            p.setColor(Color.WHITE); p.setTextAlign(Paint.Align.CENTER); p.setTypeface(Typeface.DEFAULT_BOLD); p.setTextSize(dp(8)); c.drawText("СТОП",stopX(),menuY()+dp(3),p);
+            // Fully opaque custom plate masks the engine's built-in speed icon.
+            // The invisible native hold target underneath preserves hold-to-speed behavior.
+            p.setStyle(Paint.Style.FILL); p.setColor(Color.rgb(27,35,42));
+            c.drawRoundRect(fastX()-dp(47),fastY()-dp(17),fastX()+dp(47),fastY()+dp(17),dp(9),dp(9),p);
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(1.2f)); p.setColor(0xffffc477);
+            c.drawRoundRect(fastX()-dp(47),fastY()-dp(17),fastX()+dp(47),fastY()+dp(17),dp(9),dp(9),p);
+            p.setStyle(Paint.Style.FILL); p.setColor(Color.WHITE); p.setTextAlign(Paint.Align.CENTER);
+            p.setTypeface(Typeface.DEFAULT_BOLD); p.setTextSize(dp(9));
+            c.drawText("» УСКОРИТЬ",fastX(),fastY()+dp(3),p);
+            if(editMode) {
+                float by=dp(88), bh=dp(28), buttonW=Math.min(dp(66),getWidth()*.11f);
+                String[] tools={"СЕТКА","− РАЗМЕР","+ РАЗМЕР","ВИД","СБРОС"};
+                float[] cx={getWidth()*.24f,getWidth()*.37f,getWidth()*.50f,getWidth()*.63f,getWidth()*.76f};
+                p.setTextAlign(Paint.Align.CENTER);
+                for(int j=0;j<tools.length;j++) {
+                    float half=buttonW*.5f;
+                    p.setStyle(Paint.Style.FILL); p.setColor(j==4?0xff71302c:0xff243747);
+                    c.drawRoundRect(cx[j]-half,by-bh/2,cx[j]+half,by+bh/2,dp(7),dp(7),p);
+                    p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(1)); p.setColor(0xffb68b65);
+                    c.drawRoundRect(cx[j]-half,by-bh/2,cx[j]+half,by+bh/2,dp(7),dp(7),p);
+                    p.setStyle(Paint.Style.FILL); p.setColor(Color.WHITE); p.setTextSize(dp(8));
+                    String caption=j==0?(grid?"СЕТКА ✓":"СЕТКА ×"):(j==3&&selected>=5&&selected<=10?tools[j]+" "+(textures[selected]+1)+"/3":tools[j]);
+                    c.drawText(caption,cx[j],by+dp(3),p);
+                }
+                p.setColor(Color.WHITE); p.setTextSize(dp(10));
+                String selectedName=selected==13?("ВЫБРАНО: ЗОНА КАМЕРЫ  •  "+Math.round(swipeScale*100)+"%  •  ПЕРЕТАЩИ ЕЁ"):(selected>=0?("ВЫБРАНО: "+editorNames[selected]+"  •  "+Math.round(sizes[selected]*100)+"%  •  "+(selected>=5&&selected<=10?("ТЕКСТУРА "+(textures[selected]+1)+"/3"):"СТАНДАРТ")):"ВЫБЕРИ КНОПКУ ИЛИ ЗОНУ СВАЙПА");
+                c.drawText(selectedName,getWidth()/2f,dp(61),p);
+            }
+        }
+
+        // Restrained, game-style monochrome action pictograms with a single red accent.
+        private void drawActionIcon(Canvas c,int index,float x,float y,float r,int texture) {
+            c.save();
+            c.translate(x,y);
+            float s=r/27f;
+            c.scale(s,s);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeJoin(Paint.Join.ROUND);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(3.2f);
+            p.setColor(texture==1?0xffd5e2ec:(texture==2?0xffffd28a:0xfff2eee8));
+            if(index==5) { // L: eye mark
+                android.graphics.Path eye=new android.graphics.Path();
+                eye.moveTo(-17,0); eye.quadTo(0,-17,17,0); eye.quadTo(0,17,-17,0);
+                c.drawPath(eye,p); p.setStyle(Paint.Style.FILL); c.drawCircle(0,0,5,p);
+            } else if(index==6) { // R: aiming reticle, no letter
+                c.drawCircle(0,0,11,p); c.drawLine(-20,0,-7,0,p); c.drawLine(7,0,20,0,p);
+                c.drawLine(0,-20,0,-7,p); c.drawLine(0,7,0,20,p);
+                p.setStyle(Paint.Style.FILL); c.drawCircle(0,0,2.5f,p);
+            } else if(index==7) { // Triangle: enter vehicle
+                p.setStyle(Paint.Style.FILL);
+                android.graphics.Path car=new android.graphics.Path();
+                car.moveTo(-18,5); car.lineTo(-13,-5); car.lineTo(-6,-11); car.lineTo(10,-11);
+                car.lineTo(17,0); car.lineTo(19,7); car.lineTo(-18,7); car.close(); c.drawPath(car,p);
+                p.setStyle(Paint.Style.STROKE); c.drawCircle(-10,9,4,p); c.drawCircle(11,9,4,p);
+            } else if(index==8) { // Circle: attack
+                p.setStrokeWidth(5); c.drawCircle(0,0,14,p);
+                p.setStrokeWidth(2); c.drawLine(-8,0,8,0,p);
+            } else if(index==9) { // Cross: sprint
+                p.setStrokeWidth(4); c.drawLine(-13,-13,13,13,p); c.drawLine(13,-13,-13,13,p);
+            } else if(index==10) { // Square: jump
+                p.setStrokeWidth(4); c.drawRect(-13,-13,13,13,p);
+            }
+            c.restore();
+        }
+
+        // COD uses a broad gesture surface, not a virtual stick: no thumb knob,
+        // circular base or fixed directional buttons are drawn.
+        private float swipeLeft(){return swipeCenterX*getWidth()-getWidth()*.25f*swipeScale;}
+        private float swipeRight(){return swipeCenterX*getWidth()+getWidth()*.25f*swipeScale;}
+        private float swipeTop(){return swipeCenterY*getHeight()-getHeight()*.44f*swipeScale;}
+        private float swipeBottom(){return swipeCenterY*getHeight()+getHeight()*.44f*swipeScale;}
+        private void drawSwipeActionZone(Canvas c) {
+            float left=swipeLeft(), top=swipeTop(), right=swipeRight(), bottom=swipeBottom();
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(editMode&&selected==13?Color.argb(35,255,190,105):Color.argb(13,210,225,238));
+            c.drawRoundRect(left,top,right,bottom,dp(18),dp(18),p);
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(editMode&&selected==13?2.5f:1.2f));
+            p.setColor(editMode&&selected==13?0xffffc477:Color.argb(48,225,232,238));
+            c.drawRoundRect(left,top,right,bottom,dp(18),dp(18),p);
+            p.setStrokeWidth(dp(2.2f)); p.setColor(Color.argb(95,235,240,245));
+            float k=dp(13), len=dp(19);
+            c.drawLine(left+k,top+k,left+k+len,top+k,p); c.drawLine(left+k,top+k,left+k,top+k+len,p);
+            c.drawLine(right-k,top+k,right-k-len,top+k,p); c.drawLine(right-k,top+k,right-k,top+k+len,p);
+            c.drawLine(left+k,bottom-k,left+k+len,bottom-k,p); c.drawLine(left+k,bottom-k,left+k,bottom-k-len,p);
+            c.drawLine(right-k,bottom-k,right-k-len,bottom-k,p); c.drawLine(right-k,bottom-k,right-k,bottom-k-len,p);
+            p.setStyle(Paint.Style.FILL); p.setTextAlign(Paint.Align.CENTER);
+            p.setTypeface(Typeface.DEFAULT_BOLD); p.setTextSize(dp(9));
+            p.setColor(Color.argb(editMode&&selected==13?230:105,255,255,255));
+            c.drawText("КАМЕРА • ПЕРЕТАЩИ ЗОНУ",(left+right)*.5f,bottom-dp(13),p);
+            if(gesturePointer>=0) {
+                float ex=gestureCurrentX, ey=gestureCurrentY;
+                p.setStyle(Paint.Style.STROKE); p.setStrokeCap(Paint.Cap.ROUND);
+                p.setStrokeWidth(dp(5)); p.setColor(Color.argb(210,255,190,105));
+                c.drawLine(gestureStartX,gestureStartY,ex,ey,p);
+                p.setStyle(Paint.Style.FILL); c.drawCircle(gestureStartX,gestureStartY,dp(5),p);
+                if(gestureKey>=0) {
+                    p.setTextSize(dp(13)); p.setColor(Color.WHITE);
+                    String action=gestureKey==KeyEvent.KEYCODE_BUTTON_Y?"△  СИЛЬНАЯ":gestureKey==KeyEvent.KEYCODE_BUTTON_B?"○  ЗАХВАТ":gestureKey==KeyEvent.KEYCODE_BUTTON_A?"×  ПРЫЖОК":"□  АТАКА";
+                    c.drawText(action,gestureStartX,gestureStartY-dp(18),p);
+                }
+            }
+        }
+        private boolean inSwipeActionZone(float x,float y) {
+            return x>=swipeLeft() && x<=swipeRight() && y>=swipeTop() && y<=swipeBottom();
+        }
+        private void setCamera(float x,float y) {
+            float dead=.035f;
+            if(Math.abs(x)<dead)x=0f; else x=Math.copySign((Math.abs(x)-dead)/(1f-dead),x);
+            if(Math.abs(y)<dead)y=0f; else y=Math.copySign((Math.abs(y)-dead)/(1f-dead),y);
+            cameraValues[0]=Math.max(-1f,Math.min(1f,x));
+            cameraValues[1]=Math.max(-1f,Math.min(1f,y));
+            NativeApp.joystickAxis(NativeApp.DEVICE_ID_PAD_0,cameraAxes,cameraValues,2);
+        }
+        private void clearCamera(){setCamera(0f,0f);}
+        private void updateSwipeAction(float x,float y) {
+            gestureCurrentX=x; gestureCurrentY=y;
+            float dx=x-gestureStartX, dy=y-gestureStartY;
+            float nx=dx/Math.max(dp(56),getWidth()*.19f);
+            float ny=dy/Math.max(dp(56),getHeight()*.24f);
+            float magnitude=(float)Math.hypot(nx,ny);
+            if(magnitude>1f){nx/=magnitude;ny/=magnitude;}
+            setCamera(nx,ny);
+            invalidate();
+        }
+        private int editorToolAt(float x,float y) {
+            float by=dp(88), bh=dp(28), buttonW=Math.min(dp(66),getWidth()*.11f);
+            if(Math.abs(y-by)>bh*.5f+dp(7)) return -1;
+            float[] cx={getWidth()*.24f,getWidth()*.37f,getWidth()*.50f,getWidth()*.63f,getWidth()*.76f};
+            for(int i=0;i<cx.length;i++) if(Math.abs(x-cx[i])<=buttonW*.5f+dp(8)) return i;
+            return -1;
+        }
+        private int hit(float x,float y) {
+            if(editMode && org.ppsspp.ppsspp.BuildConfig.IS_COD && inSwipeActionZone(x,y)) return 13;
+            int best=-1; float dist=Float.MAX_VALUE;
+            for(int i=0;i<centers.length;i++) {
+                if(org.ppsspp.ppsspp.BuildConfig.IS_COD && i>=7 && i<=10) continue;
+                if(!editMode && (i==5 || i==6) && getSharedPreferences("gta_audio_video", MODE_PRIVATE).getBoolean("hide_lr_buttons", false)) continue;
+                float cx=(i==0 && analogPointer>=0 && dynamicBaseX>=0 ? dynamicBaseX : centers[i][0]*getWidth());
+                float cy=(i==0 && analogPointer>=0 && dynamicBaseY>=0 ? dynamicBaseY : centers[i][1]*getHeight());
+                float dx=x-cx, dy=y-cy;
+                float d=dx*dx+dy*dy, r=radius(i)*1.5f;
+                if(d<r*r && d<dist){best=i;dist=d;}
+            }
+            return best;
+        }
+        private void key(int code, boolean down) {
+            if(code>=0) {
+                if(down) NativeApp.keyDown(NativeApp.DEVICE_ID_PAD_0,code,false);
+                else NativeApp.keyUp(NativeApp.DEVICE_ID_PAD_0,code);
+            }
+        }
+        // R is the aiming trigger; the right-side gesture holds L and steers the left stick.
+        private void button(int index, boolean down) {
+            if(index>0 && index<keys.length) key(keys[index],down);
+        }
+        private void setAnalog(float x,float y) {
+            analogValues[0]=Math.max(-1f,Math.min(1f,x));
+            analogValues[1]=Math.max(-1f,Math.min(1f,y));
+            knobX=analogValues[0]; knobY=analogValues[1]; invalidate();
+            NativeApp.joystickAxis(NativeApp.DEVICE_ID_PAD_0,analogAxes,analogValues,2);
+        }
+        private void clearAnalog(){setAnalog(0,0);}
+        private void beginEvadeSwipe(int pointer,float x,float y) {
+            evadeSwipePointer=pointer; evadeSwipeStartX=x; evadeSwipeStartY=y;
+            key(KeyEvent.KEYCODE_BUTTON_L1,true);
+            evadeChordHeld=true; setAnalog(0,0);
+        }
+        private void updateEvadeSwipe(float x,float y) {
+            float nx=(x-evadeSwipeStartX)/Math.max(dp(52),getWidth()*.17f);
+            float ny=(y-evadeSwipeStartY)/Math.max(dp(52),getHeight()*.22f);
+            float length=(float)Math.hypot(nx,ny);
+            if(length>1f){nx/=length;ny/=length;}
+            // Swipe steers the real PSP analog axes, but leaves the on-screen
+            // stick knob visually centered and stationary.
+            analogValues[0]=Math.max(-1f,Math.min(1f,nx));
+            analogValues[1]=Math.max(-1f,Math.min(1f,ny));
+            NativeApp.joystickAxis(NativeApp.DEVICE_ID_PAD_0,analogAxes,analogValues,2);
+        }
+        private void endEvadeSwipe() {
+            if(evadeChordHeld) {
+                key(KeyEvent.KEYCODE_BUTTON_L1,false);
+                evadeChordHeld=false;
+            }
+            evadeSwipePointer=-1; clearAnalog();
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            int action=e.getActionMasked(), index=e.getActionIndex(), pid=e.getPointerId(index);
+            if (editMode) {
+                if (action==MotionEvent.ACTION_DOWN) {
+                    float tx=e.getX(), ty=e.getY(), toolbarY=dp(88);
+                    // Toolbar hit-testing must precede the broad menu hit area:
+                    // the old menu radius overlapped the "+ РАЗМЕР" toolbar button.
+                    int tool=editorToolAt(tx,ty);
+                    if(tool>=0) {
+                        if(tool==0) grid=!grid;
+                        else if(tool==1 && selected==13) swipeScale=Math.max(.65f,swipeScale-.10f);
+                        else if(tool==1 && selected>=0 && selected<centers.length) sizes[selected]=Math.max(.60f,sizes[selected]-.10f);
+                        else if(tool==2 && selected==13) swipeScale=Math.min(1.50f,swipeScale+.10f);
+                        else if(tool==2 && selected>=0 && selected<centers.length) sizes[selected]=Math.min(1.65f,sizes[selected]+.10f);
+                        else if(tool==3 && selected>=5 && selected<=10) textures[selected]=(textures[selected]+1)%3;
+                        else if(tool==4) {
+                            if(selected==13) { swipeCenterX=.75f; swipeCenterY=.55f; swipeScale=1f; }
+                            else if(selected>=0 && selected<centers.length) { centers[selected][0]=defaults[selected][0]; centers[selected][1]=defaults[selected][1]; sizes[selected]=1f; textures[selected]=0; }
+                            else { for(int i=0;i<centers.length;i++){centers[i][0]=defaults[i][0];centers[i][1]=defaults[i][1];sizes[i]=1f;textures[i]=0;} swipeCenterX=.7825f; swipeCenterY=.6525f; swipeScale=1f; }
+                        }
+                        saveLayout(); invalidate(); return true;
+                    }
+                    if (inMenu(tx,ty)) { saveLayout(); editMode=false; selected=-1; invalidate(); return true; }
+                    selected=hit(tx,ty);
+                    if(selected>=0 && selected<centers.length) { dragDx=centers[selected][0]*getWidth()-tx; dragDy=centers[selected][1]*getHeight()-ty; }
+                    else if(selected==13) { dragDx=swipeCenterX*getWidth()-tx; dragDy=swipeCenterY*getHeight()-ty; }
+                    invalidate(); return true;
+                }
+                if(action==MotionEvent.ACTION_MOVE && selected==13) {
+                    swipeCenterX=Math.max(.25f,Math.min(.78f,(e.getX()+dragDx)/Math.max(1,getWidth())));
+                    swipeCenterY=Math.max(.34f,Math.min(.67f,(e.getY()+dragDy)/Math.max(1,getHeight())));
+                    invalidate(); return true;
+                }
+                if(action==MotionEvent.ACTION_MOVE && selected>=0 && selected<centers.length) {
+                    float marginX=(radius(selected)+dp(4))/Math.max(1,getWidth());
+                    float marginY=(radius(selected)+dp(8))/Math.max(1,getHeight());
+                    float nx=Math.max(marginX,Math.min(1f-marginX,(e.getX()+dragDx)/getWidth()));
+                    float ny=Math.max(marginY,Math.min(1f-marginY,(e.getY()+dragDy)/getHeight()));
+                    if(grid) {
+                        float sx=dp(16)/getWidth(), sy=dp(16)/getHeight();
+                        nx=Math.round(nx/sx)*sx;
+                        ny=Math.round(ny/sy)*sy;
+                    }
+                    nx=Math.max(marginX,Math.min(1f-marginX,nx));
+                    ny=Math.max(marginY,Math.min(1f-marginY,ny));
+                    // Reserve the upper-center strip for editor controls and instructions.
+                    float toolbarLeft=getWidth()*.18f, toolbarRight=getWidth()*.82f;
+                    float toolbarTop=dp(45), toolbarBottom=dp(108);
+                    float candidateX=nx*getWidth(), candidateY=ny*getHeight();
+                    if(candidateX>toolbarLeft && candidateX<toolbarRight &&
+                       candidateY>toolbarTop && candidateY<toolbarBottom) {
+                        invalidate(); return true;
+                    }
+                    boolean overlap=false;
+                    for(int i=0;i<centers.length;i++) if(i!=selected) {
+                        float dx=(nx-centers[i][0])*getWidth(), dy=(ny-centers[i][1])*getHeight();
+                        float min=radius(selected)+radius(i)+dp(7);
+                        if(dx*dx+dy*dy<min*min){overlap=true;break;}
+                    }
+                    if(!overlap) { centers[selected][0]=nx; centers[selected][1]=ny; }
+                    invalidate(); return true;
+                }
+                if(action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_CANCEL) {
+                    // Keep selection active after dragging so toolbar actions apply to it.
+                    saveLayout(); invalidate(); return true;
+                }
+                return true;
+            }
+            if(action==MotionEvent.ACTION_DOWN || action==MotionEvent.ACTION_POINTER_DOWN) {
+                float x=e.getX(index), y=e.getY(index);
+                if(action==MotionEvent.ACTION_DOWN && inMenu(x,y)) { editMode=true; releaseAll(); invalidate(); return true; }
+                if(action==MotionEvent.ACTION_DOWN && inStop(x,y)) { releaseAll(); showStopSettings(); return true; }
+                if(org.ppsspp.ppsspp.BuildConfig.IS_COD && inSwipeActionZone(x,y)) {
+                    gesturePointer=pid; gestureStartX=x; gestureStartY=y; gestureCurrentX=x; gestureCurrentY=y; gestureMaxDistance=0f; gestureKey=-1; clearCamera();
+                    invalidate(); return true;
+                }
+                // On GTA Stories, a swipe that starts
+                // in an unused part of the right half performs L+R and steers
+                // the left stick. Physical on-screen action buttons keep priority.
+                if(!org.ppsspp.ppsspp.BuildConfig.IS_COD && x>=getWidth()*.56f && hit(x,y)<0 &&
+                   !inMenu(x,y) && !inStop(x,y) && !inFastForward(x,y)) {
+                    beginEvadeSwipe(pid,x,y); invalidate(); return true;
+                }
+                // Let PPSSPP's native Unthrottle touch control receive this touch.
+                if(inFastForward(x,y)) return false;
+                if(externalPadConnected) return false;
+                int b=hit(x,y);
+                if (action==MotionEvent.ACTION_DOWN && b<0 && x<getWidth()*0.42f && y>getHeight()*0.42f) b=0;
+                // Pass ordinary gameplay touches through to PPSSPP's rendering surface.
+                if (action == MotionEvent.ACTION_DOWN && b < 0) return false;
+                if(b==0){analogPointer=pid; dynamicBaseX=x; dynamicBaseY=y; setAnalog(0,0);}
+                else if(b>0){held.put(pid,b);button(b,true);}
+                invalidate(); return true;
+            }
+            if(action==MotionEvent.ACTION_MOVE) {
+                if(evadeSwipePointer>=0) for(int i=0;i<e.getPointerCount();i++) if(e.getPointerId(i)==evadeSwipePointer) {
+                    updateEvadeSwipe(e.getX(i),e.getY(i));
+                }
+                if(gesturePointer>=0) for(int i=0;i<e.getPointerCount();i++) if(e.getPointerId(i)==gesturePointer) {
+                    updateSwipeAction(e.getX(i),e.getY(i)); invalidate();
+                }
+                if(analogPointer>=0) for(int i=0;i<e.getPointerCount();i++) if(e.getPointerId(i)==analogPointer) {
+                    float dx=(e.getX(i)-dynamicBaseX)/radius(0);
+                    float dy=(e.getY(i)-dynamicBaseY)/radius(0);
+                    setAnalog(dx,dy);
+                }
+                return true;
+            }
+            if(action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_POINTER_UP || action==MotionEvent.ACTION_CANCEL) {
+                if(action==MotionEvent.ACTION_CANCEL){releaseAll();return true;}
+                if(evadeSwipePointer==pid) {
+                    updateEvadeSwipe(e.getX(index),e.getY(index));
+                    endEvadeSwipe();
+                }
+                if(gesturePointer==pid) {
+                    // Include the final pointer position; short fast swipes may
+                    // produce no ACTION_MOVE before ACTION_UP.
+                    updateSwipeAction(e.getX(index),e.getY(index));
+                    clearCamera();
+                    gesturePointer=-1; gestureKey=-1; gestureMaxDistance=0f;
+                }
+                if(analogPointer==pid){analogPointer=-1;dynamicBaseX=-1f;dynamicBaseY=-1f;clearAnalog();}
+                Integer b=held.remove(pid); if(b!=null)button(b,false);
+                invalidate(); return true;
+            }
+            return true;
+        }
+        void releaseAll(){
+            for(Integer b:held.values())button(b,false); held.clear();
+            gesturePointer=-1; gestureKey=-1; gestureMaxDistance=0f;
+            endEvadeSwipe();
+            gestureHandler.removeCallbacksAndMessages(null); clearCamera();
+            analogPointer=-1; dynamicBaseX=-1f; dynamicBaseY=-1f; clearAnalog();
+        }
+    }
+
+    private void addOpacitySetting(LinearLayout page, android.content.SharedPreferences prefs) {
+        addSection(page,"ПРОЗРАЧНОСТЬ ЭКРАННЫХ КНОПОК");
+        TextView label=new TextView(this);
+        int initial=Math.round(prefs.getFloat("controls_opacity",.82f)*100f);
+        label.setText("Непрозрачность: "+initial+"%");
+        label.setTextColor(0xffeee2cc); label.setTextSize(12); page.addView(label);
+        SeekBar bar=new SeekBar(this); bar.setMax(80);
+        bar.setProgress(Math.max(0,Math.min(80,initial-20)));
+        page.addView(bar,new LinearLayout.LayoutParams(-1,dpStatic(42)));
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar seek,int progress,boolean fromUser) {
+                int value=progress+20; label.setText("Непрозрачность: "+value+"%");
+                if(fromUser && touchPad!=null) { touchPad.controlsOpacity=value/100f; touchPad.setAlpha(touchPad.controlsOpacity); touchPad.invalidate(); }
+            }
+            public void onStartTrackingTouch(SeekBar seek) {}
+            public void onStopTrackingTouch(SeekBar seek) {
+                prefs.edit().putFloat("controls_opacity",(seek.getProgress()+20)/100f).apply();
+            }
+        });
+    }
+
+    private void showStopSettings() {
+        NativeApp.pause();
+        final android.content.SharedPreferences prefs = getSharedPreferences(org.ppsspp.ppsspp.BuildConfig.IS_DUO ? "gta_audio_video_" + getSharedPreferences("game", MODE_PRIVATE).getString("selected_game", "chains") : "gta_audio_video", MODE_PRIVATE);
+        final java.util.Map<String,Integer> values = new java.util.HashMap<>();
+        final java.util.Map<String,Boolean> toggles = new java.util.HashMap<>();
+        final android.app.Dialog dialog = new android.app.Dialog(this);
+        final int gold = 0xffffc477, pale = 0xffeee2cc, muted = 0xff9d9282, red = 0xffa83232;
+        final android.graphics.drawable.GradientDrawable panelBg = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xff24201d,0xff100f10});
+        panelBg.setStroke(dpStatic(1),0xff75553a);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.HORIZONTAL);
+        root.setPadding(dpStatic(12),dpStatic(10),dpStatic(12),dpStatic(10));
+        root.setBackgroundColor(0xff09090b);
+
+        LinearLayout nav = new LinearLayout(this);
+        nav.setOrientation(LinearLayout.VERTICAL);
+        nav.setPadding(dpStatic(10),dpStatic(12),dpStatic(10),dpStatic(10));
+        nav.setBackground(panelBg);
+        LinearLayout.LayoutParams navLp = new LinearLayout.LayoutParams(dpStatic(190),-1);
+        navLp.rightMargin=dpStatic(10); root.addView(nav,navLp);
+
+        TextView crest = new TextView(this);
+        crest.setText(org.ppsspp.ppsspp.BuildConfig.IS_COD ? "CALL OF DUTY" : "GOD OF WAR");
+        crest.setTextColor(gold); crest.setTextSize(19); crest.setTypeface(Typeface.DEFAULT_BOLD);
+        crest.setGravity(Gravity.CENTER); crest.setPadding(0,dpStatic(8),0,dpStatic(2)); nav.addView(crest);
+        TextView subtitle = new TextView(this);
+        subtitle.setText(org.ppsspp.ppsspp.BuildConfig.IS_COD ? "ROADS TO VICTORY" : "CHAINS OF OLYMPUS");
+        subtitle.setTextColor(muted); subtitle.setTextSize(9); subtitle.setGravity(Gravity.CENTER);
+        subtitle.setLetterSpacing(.18f); nav.addView(subtitle);
+        View divider = new View(this); divider.setBackgroundColor(0xff79513a);
+        LinearLayout.LayoutParams lineLp = new LinearLayout.LayoutParams(-1,dpStatic(1));
+        lineLp.setMargins(dpStatic(8),dpStatic(12),dpStatic(8),dpStatic(12)); nav.addView(divider,lineLp);
+
+        TextView sectionLabel = new TextView(this);
+        sectionLabel.setText("ПАУЗА  /  НАСТРОЙКИ"); sectionLabel.setTextColor(muted);
+        sectionLabel.setTextSize(9); sectionLabel.setPadding(dpStatic(8),0,0,dpStatic(8)); nav.addView(sectionLabel);
+
+        LinearLayout main = new LinearLayout(this);
+        main.setOrientation(LinearLayout.VERTICAL);
+        main.setPadding(dpStatic(16),dpStatic(12),dpStatic(16),dpStatic(8));
+        main.setBackground(panelBg);
+        root.addView(main,new LinearLayout.LayoutParams(0,-1,1f));
+
+        TextView pageTitle = new TextView(this);
+        pageTitle.setTextColor(gold); pageTitle.setTextSize(20);
+        pageTitle.setTypeface(Typeface.DEFAULT_BOLD); main.addView(pageTitle);
+        TextView pageHint = new TextView(this);
+        pageHint.setTextColor(muted); pageHint.setTextSize(10);
+        pageHint.setPadding(0,dpStatic(3),0,dpStatic(8)); main.addView(pageHint);
+
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.setFillViewport(false);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dpStatic(4),dpStatic(4),dpStatic(10),dpStatic(12));
+        scroll.addView(page);
+        main.addView(scroll,new LinearLayout.LayoutParams(-1,0,1f));
+
+        LinearLayout footer = new LinearLayout(this);
+        footer.setGravity(Gravity.CENTER_VERTICAL|Gravity.RIGHT);
+        footer.setPadding(0,dpStatic(8),0,0);
+        main.addView(footer);
+        Button resume = new Button(this); resume.setText("ВОЗОБНОВИТЬ");
+        Button save = new Button(this); save.setText("СОХРАНИТЬ");
+        footer.addView(resume,new LinearLayout.LayoutParams(dpStatic(150),dpStatic(46)));
+        LinearLayout.LayoutParams saveLp = new LinearLayout.LayoutParams(dpStatic(140),dpStatic(46));
+        saveLp.leftMargin=dpStatic(8); footer.addView(save,saveLp);
+
+        final String[] categories={"ИГРА","ИЗОБРАЖЕНИЕ","ЗВУК","УПРАВЛЕНИЕ","СОХРАНЕНИЯ"};
+        final String[] descriptions={
+            "Основные параметры игрового сеанса",
+            "Масштаб, качество и производительность",
+            "Громкость и задержка звука",
+            "Сенсорное управление и раскладка",
+            "Пять ячеек состояния игры"
+        };
+        final int[] active={0};
+        final Button[] navButtons=new Button[categories.length];
+        Runnable[] renderPage={null};
+        for(int i=0;i<categories.length;i++){
+            final int index=i;
+            Button b=new Button(this); b.setText(categories[i]); b.setAllCaps(false);
+            b.setTextSize(12); b.setTextColor(pale);
+            android.graphics.drawable.GradientDrawable shape=new android.graphics.drawable.GradientDrawable();
+            shape.setColor(0xff211d1b); shape.setCornerRadius(dpStatic(7));
+            shape.setStroke(dpStatic(1),0xff594334); b.setBackground(shape);
+            LinearLayout.LayoutParams blp=new LinearLayout.LayoutParams(-1,dpStatic(44));
+            blp.bottomMargin=dpStatic(6); nav.addView(b,blp);
+            navButtons[i]=b;
+            b.setOnClickListener(v->{active[0]=index;renderPage[0].run();});
+        }
+
+        final int[] saveSlot={Math.max(0,Math.min(4,getSharedPreferences("gow_states",MODE_PRIVATE).getInt("slot",0)))};
+        renderPage[0]=()->{
+            page.removeAllViews();
+            pageTitle.setText(categories[active[0]]);
+            pageHint.setText(descriptions[active[0]]);
+            for(int i=0;i<navButtons.length;i++){
+                android.graphics.drawable.GradientDrawable shape=new android.graphics.drawable.GradientDrawable();
+                shape.setColor(i==active[0]?0xff633026:0xff211d1b);
+                shape.setCornerRadius(dpStatic(7));
+                shape.setStroke(dpStatic(i==active[0]?2:1),i==active[0]?gold:0xff594334);
+                navButtons[i].setBackground(shape);
+                navButtons[i].setTextColor(i==active[0]?gold:pale);
+            }
+            if(active[0]==0){
+                addSection(page,"СЕАНС");
+                addToggle(page,toggles,"introEnabled","Видеозаставка перед запуском игры",prefs.getBoolean("introEnabled",true));
+                TextView introNote=new TextView(this);
+                introNote.setText("Встроенное видео запускается перед обеими версиями порта. Изменение вступит в силу при следующем запуске приложения.");
+                introNote.setTextColor(muted); introNote.setTextSize(11); introNote.setPadding(0,0,0,dpStatic(8)); page.addView(introNote);
+                addToggle(page,toggles,"pauseHints","Подсказки управления",prefs.getBoolean("pauseHints",true));
+                addToggle(page,toggles,"showFps","Показывать FPS",prefs.getBoolean("showFps",false));
+                addToggle(page,toggles,"immersive","Скрывать системные панели",prefs.getBoolean("immersive",true));
+                TextView note=new TextView(this); note.setText("Изменения профиля применяются после нажатия «СОХРАНИТЬ».");
+                note.setTextColor(muted); note.setTextSize(11); note.setPadding(0,dpStatic(14),0,0); page.addView(note);
+            } else if(active[0]==1){
+                addSection(page,"DLSS-STYLE • ЭКСПЕРИМЕНТАЛЬНО");
+                addSetting(page,values,"frameBoostMode","Повышение плавности",0,1,prefs.getInt("frameBoostMode",prefs.getBoolean("autoFrameskip",true)?1:0),new String[]{"Выкл.","Адаптивный FPS"});
+                TextView frameBoostNote=new TextView(this);
+                frameBoostNote.setText("Включает адаптивный пропуск максимум одного кадра, чтобы удерживать скорость эмуляции при просадках. Это не генерация кадров и не повышает физический FPS.");
+                frameBoostNote.setTextColor(muted); frameBoostNote.setTextSize(11); frameBoostNote.setPadding(0,0,0,dpStatic(8)); page.addView(frameBoostNote);
+                addSetting(page,values,"imageEnhanceMode","Улучшение текстур",0,2,prefs.getInt("imageEnhanceMode",0),new String[]{"Выкл.","Баланс","Качество"});
+                TextView imageEnhanceNote=new TextView(this);
+                imageEnhanceNote.setText("Использует встроенное качественное масштабирование xBRZ/Hybrid; режим «Качество» сильнее нагружает GPU.");
+                imageEnhanceNote.setTextColor(muted); imageEnhanceNote.setTextSize(11); imageEnhanceNote.setPadding(0,0,0,dpStatic(10)); page.addView(imageEnhanceNote);
+                addSection(page,"МАСШТАБ ИЗОБРАЖЕНИЯ");
+                addToggle(page,toggles,"stretch","Растянуть на весь экран",prefs.getBoolean("stretch",true));
+                TextView stretchNote=new TextView(this);
+                stretchNote.setText("Заполняет всю область экрана игры. Пропорции изображения PSP могут измениться.");
+                stretchNote.setTextColor(muted); stretchNote.setTextSize(11); stretchNote.setPadding(0,0,0,dpStatic(8)); page.addView(stretchNote);
+                 String[] hardwareLabels = new String[]{"Как разрешение экрана","По рендеру","x1 PSP","x2 PSP","x3 PSP"};
+                 int savedHardwareIndex=Math.max(0,Math.min(hardwareLabels.length-1,prefs.getInt("hardwareResolution",0)));
+                 addSetting(page,values,"hardwareResolution","Аппаратное разрешение (HW scaler)",0,hardwareLabels.length-1,savedHardwareIndex,hardwareLabels);
+                 TextView hardwareNote=new TextView(this);
+                 hardwareNote.setText("Аппаратный масштаб изображения: нативное разрешение экрана, как у рендера или фиксированный масштаб PSP.");
+                 hardwareNote.setTextColor(muted); hardwareNote.setTextSize(11); hardwareNote.setPadding(0,0,0,dpStatic(8)); page.addView(hardwareNote);
+                addSetting(page,values,"resolution","Разрешение рендера PSP",1,5,prefs.getInt("resolution",1),new String[]{"1×","2×","3×","4×","5×"});
+                addSetting(page,values,"anisotropy","Анизотропная фильтрация",0,4,prefs.getInt("anisotropy",0),new String[]{"Выкл.","2×","4×","8×","16×"});
+                addSetting(page,values,"textureFilter","Фильтрация текстур",0,3,prefs.getInt("textureFilter",1),new String[]{"Авто","Ближайшая","Линейная","Макс. качество"});
+                 addSetting(page,values,"msaa","Сглаживание MSAA",0,4,prefs.getInt("msaa",0),new String[]{"Выкл.","2×","4×","8×","16×"});
+                addSection(page,"ПРОИЗВОДИТЕЛЬНОСТЬ");
+                addSetting(page,values,"frameskip","Пропуск кадров",0,4,prefs.getInt("frameskip",0),new String[]{"Выкл.","1","2","3","4"});
+                addSetting(page,values,"backend","Графический API",0,1,prefs.getInt("backend",0),new String[]{"OpenGL","Vulkan"});
+                addSetting(page,values,"buffer","Буфер команд GPU",0,2,prefs.getInt("buffer",2),new String[]{"Без буфера","1 кадр","2 кадра"});
+                 addToggle(page,toggles,"vsync","Вертикальная синхронизация",prefs.getBoolean("vsync",false));
+                addToggle(page,toggles,"mipmaps","Mipmapping текстур",prefs.getBoolean("mipmaps",true));
+                addToggle(page,toggles,"deposterize","Устранение цветовых полос",prefs.getBoolean("deposterize",false));
+                addToggle(page,toggles,"smart2d","Умная фильтрация 2D",prefs.getBoolean("smart2d",false));
+                addToggle(page,toggles,"highDepth","Высокоточная глубина",prefs.getBoolean("highDepth",true));
+                addToggle(page,toggles,"hardwareTransform","Аппаратная обработка геометрии",prefs.getBoolean("hardwareTransform",true));
+                addToggle(page,toggles,"softwareSkinning","Программная обработка скелета",prefs.getBoolean("softwareSkinning",true));
+                addToggle(page,toggles,"skipBufferEffects","Пропуск эффектов буфера",prefs.getBoolean("skipBufferEffects",true));
+                addToggle(page,toggles,"trueColor","Полная точность цвета",prefs.getBoolean("trueColor",true));
+            } else if(active[0]==2){
+                addSection(page,"ЗВУКОВОЙ ПРОФИЛЬ");
+                addSetting(page,values,"volume","Общая громкость",0,10,prefs.getInt("volume",8),new String[]{"0%","10%","20%","30%","40%","50%","60%","70%","80%","90%","100%"});
+                addSetting(page,values,"latency","Задержка звука",0,4,prefs.getInt("latency",2),new String[]{"Минимальная","Низкая","Средняя","Высокая","Макс."});
+            } else if(active[0]==3){
+                addSection(page,"СЕНСОРНОЕ УПРАВЛЕНИЕ");
+                addToggle(page,toggles,"haptic","Виброотклик кнопок",prefs.getBoolean("haptic",true));
+                addOpacitySetting(page,prefs);
+                addToggle(page,toggles,"dynamicStick","Динамический аналоговый стик",prefs.getBoolean("dynamicStick",true));
+                TextView editorInfo=new TextView(this); editorInfo.setText("Положение и размер кнопок можно изменить в редакторе управления во время игры.");
+                editorInfo.setTextColor(muted); editorInfo.setTextSize(12); editorInfo.setPadding(0,dpStatic(10),0,dpStatic(10)); page.addView(editorInfo);
+                Button editor=new Button(this); editor.setText("ОТКРЫТЬ РЕДАКТОР КНОПОК"); page.addView(editor);
+                editor.setOnClickListener(v->{dialog.dismiss();NativeApp.resume();if(touchPad!=null){touchPad.editMode=true;touchPad.invalidate();}});
+            } else {
+                addSection(page,"СОСТОЯНИЯ ИГРЫ");
+                LinearLayout slotRow=new LinearLayout(this); slotRow.setGravity(Gravity.CENTER_VERTICAL);
+                Button prev=new Button(this); prev.setText("◀");
+                TextView slotLabel=new TextView(this); slotLabel.setTextColor(pale);slotLabel.setTextSize(15);
+                slotLabel.setGravity(Gravity.CENTER);slotLabel.setText("ЯЧЕЙКА "+(saveSlot[0]+1));
+                Button next=new Button(this); next.setText("▶");
+                slotRow.addView(prev,new LinearLayout.LayoutParams(dpStatic(62),dpStatic(46)));
+                slotRow.addView(slotLabel,new LinearLayout.LayoutParams(0,dpStatic(46),1));
+                slotRow.addView(next,new LinearLayout.LayoutParams(dpStatic(62),dpStatic(46)));
+                page.addView(slotRow);
+                Runnable refresh=()->{slotLabel.setText("ЯЧЕЙКА "+(saveSlot[0]+1));getSharedPreferences("gow_states",MODE_PRIVATE).edit().putInt("slot",saveSlot[0]).apply();};
+                prev.setOnClickListener(v->{saveSlot[0]=(saveSlot[0]+4)%5;sendPpssppHotkey(KeyEvent.KEYCODE_F1);refresh.run();});
+                next.setOnClickListener(v->{saveSlot[0]=(saveSlot[0]+1)%5;sendPpssppHotkey(KeyEvent.KEYCODE_F3);refresh.run();});
+                Button saveSlotButton=new Button(this);saveSlotButton.setText("СОХРАНИТЬ В ЯЧЕЙКУ");page.addView(saveSlotButton);
+                saveSlotButton.setOnClickListener(v->{sendPpssppHotkey(KeyEvent.KEYCODE_F2);Toast.makeText(this,"Сохранение в ячейку "+(saveSlot[0]+1)+" запрошено",Toast.LENGTH_SHORT).show();});
+                Button loadSlotButton=new Button(this);loadSlotButton.setText("ЗАГРУЗИТЬ ЯЧЕЙКУ");page.addView(loadSlotButton);
+                loadSlotButton.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("ЗАГРУЗИТЬ СОХРАНЕНИЕ")
+                    .setMessage("Текущий прогресс будет заменён состоянием из ячейки "+(saveSlot[0]+1)+".")
+                    .setNegativeButton("ОТМЕНА",null).setPositiveButton("ЗАГРУЗИТЬ",(d,w)->sendPpssppHotkey(KeyEvent.KEYCODE_F4)).show());
+            }
+        };
+        renderPage[0].run();
+
+        resume.setOnClickListener(v->{dialog.dismiss();NativeApp.resume();});
+        save.setOnClickListener(v->{
+            android.content.SharedPreferences.Editor edit=prefs.edit();
+            for(java.util.Map.Entry<String,Integer> e:values.entrySet())edit.putInt(e.getKey(),e.getValue());
+            for(java.util.Map.Entry<String,Boolean> e:toggles.entrySet())edit.putBoolean(e.getKey(),e.getValue());
+            // Honest DLSS-style fallbacks: adaptive pacing and PPSSPP's native
+            // texture scaler. Neither option pretends to be neural frame generation.
+            if(values.containsKey("frameBoostMode"))
+                edit.putBoolean("autoFrameskip",values.get("frameBoostMode")>0);
+            if(values.containsKey("imageEnhanceMode")) {
+                int mode=values.get("imageEnhanceMode");
+                edit.putInt("textureScale",mode==0?0:(mode==1?1:2));
+                edit.putInt("textureType",mode==2?1:0);
+            }
+            edit.commit();
+            writeCustomSettings();
+            Toast.makeText(this,"Параметры сохранены. Графические изменения применятся при следующем запуске игры.",Toast.LENGTH_LONG).show();
+            dialog.dismiss();NativeApp.resume();
+        });
+        dialog.setContentView(root);
+        dialog.setCancelable(true);
+        dialog.setOnCancelListener(d->NativeApp.resume());
+        dialog.show();
+        android.view.Window window=dialog.getWindow();
+        if(window!=null){
+            window.setBackgroundDrawableResource(android.R.color.transparent);
+            window.setLayout(-1,-1);
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            android.view.WindowManager.LayoutParams lp=window.getAttributes();
+            lp.dimAmount=.88f;window.setAttributes(lp);
+            window.getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION|
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|
+                View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        }
+    }
+
+    private void sendPpssppHotkey(int keyCode) {
+        NativeApp.keyDown(NativeApp.DEVICE_ID_KEYBOARD, keyCode, false);
+        NativeApp.keyUp(NativeApp.DEVICE_ID_KEYBOARD, keyCode);
+    }
+
+    private void addSection(LinearLayout panel,String name) {
+        TextView t=new TextView(this); t.setText(name); t.setTextColor(0xffffb45e);
+        t.setTextSize(13); t.setTypeface(Typeface.DEFAULT_BOLD); t.setPadding(0,18,0,4); panel.addView(t);
+        View line=new View(this); line.setBackgroundColor(0xff9a543d);
+        panel.addView(line,new LinearLayout.LayoutParams(-1,dpStatic(1)));
+    }
+    private int dpStatic(float v){return (int)(v*getResources().getDisplayMetrics().density);}
+    private void addSetting(LinearLayout panel,java.util.Map<String,Integer> values,String key,String name,
+            int min,int max,int initial,String[] labels) {
+        final int start=values.containsKey(key)?values.get(key):initial;
+        final int[] current={Math.max(min,Math.min(max,start))};
+        TextView label=new TextView(this); label.setTextColor(Color.WHITE); label.setTextSize(14);
+        label.setText(name+"  •  "+labels[current[0]-min]); label.setPadding(0,10,0,0); panel.addView(label);
+        SeekBar seek=new SeekBar(this); seek.setMax(max-min); seek.setProgress(current[0]-min);
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar s,int p,boolean user){current[0]=p+min;label.setText(name+"  •  "+labels[p]);values.put(key,current[0]);}
+            public void onStartTrackingTouch(SeekBar s){} public void onStopTrackingTouch(SeekBar s){}
+        }); panel.addView(seek); values.put(key,current[0]);
+    }
+    private void addToggle(LinearLayout panel,java.util.Map<String,Boolean> values,String key,String name,boolean initial) {
+        android.widget.Switch sw=new android.widget.Switch(this); sw.setText(name); sw.setTextColor(Color.WHITE);
+        sw.setTextSize(13); sw.setPadding(0,5,0,5); sw.setChecked(values.containsKey(key)?values.get(key):initial);
+        sw.setOnCheckedChangeListener((v,checked)->values.put(key,checked)); panel.addView(sw); values.put(key,sw.isChecked());
+    }
+
+    private void writeCustomSettings() {
+        android.content.SharedPreferences p=getSharedPreferences(org.ppsspp.ppsspp.BuildConfig.IS_DUO ? "gta_audio_video_" + getSharedPreferences("game", MODE_PRIVATE).getString("selected_game", "chains") : "gta_audio_video",MODE_PRIVATE);
+        try {
+            File base=getExternalFilesDir(null);
+            if(base==null) base=getFilesDir();
+            File dir=new File(base,"PSP/SYSTEM"); if(!dir.exists()&&!dir.mkdirs()) throw new java.io.IOException("Cannot create PPSSPP config directory: "+dir);
+            File file=new File(dir,"ppsspp.ini"); String old="";
+            if(file.isFile()){byte[] data=new byte[(int)Math.min(file.length(),1024*1024)];
+                try(FileInputStream in=new FileInputStream(file)){int n=in.read(data);if(n>0)old=new String(data,0,n,java.nio.charset.StandardCharsets.UTF_8);}}
+            String s=old;
+            s=putIni(s,"Graphics","InternalResolution",String.valueOf(p.getInt("resolution",1)));
+            // PPSSPP Android HW scaler: 0=device resolution, 1=render resolution,
+            // 2=1x PSP, 3=2x PSP, 4=3x PSP.
+            s=putIni(s,"Graphics","AndroidHwScale",String.valueOf(p.getInt("hardwareResolution",0)));
+            // Display layout options live in PPSSPP's dedicated landscape block,
+            // not in [Graphics]. DisplayStretch makes the image fill the viewport.
+            // Keep the aspect ratio at its valid PSP-native default (1.0); a zero
+            // ratio is invalid and can produce broken display transforms.
+            s=putIni(s,"DisplayLayout.Landscape","DisplayStretch",p.getBoolean("stretch",true)?"True":"False");
+            // Ignore Android cutout/system-bar insets and center the PSP viewport.
+            // Stretch forces independent X/Y scaling so the image reaches every edge.
+            s=putIni(s,"DisplayLayout.Landscape","DisplayAspectRatio","1.0");
+            s=putIni(s,"DisplayLayout.Landscape","DisplayScale","1.0");
+            s=putIni(s,"DisplayLayout.Landscape","DisplayOffsetX","0.5");
+            s=putIni(s,"DisplayLayout.Landscape","DisplayOffsetY","0.5");
+            s=putIni(s,"DisplayLayout.Landscape","DisplayIntegerScale","False");
+            s=putIni(s,"DisplayLayout.Landscape","IgnoreScreenInsets","True");
+            s=putIni(s,"DisplayLayout.Landscape","DisplayCropTo16x9","False");
+            s=putIni(s,"Graphics","AnisotropyLevel",String.valueOf(p.getInt("anisotropy",0)));
+            s=putIni(s,"Graphics","TextureFiltering",String.valueOf(p.getInt("textureFilter",1)));
+            s=putIni(s,"Graphics","TexScalingLevel",String.valueOf(p.getInt("textureScale",0)));
+            s=putIni(s,"Graphics","TexScalingType",String.valueOf(p.getInt("textureType",0)));
+            s=putIni(s,"Graphics","MultiSampleLevel",String.valueOf(p.getInt("msaa",0)));
+            s=putIni(s,"Graphics","HighQualityDepth",p.getBoolean("highDepth",true)?"True":"False");
+            s=putIni(s,"Graphics","FrameSkip",String.valueOf(Math.max(p.getInt("frameskip",0),p.getBoolean("autoFrameskip",false)?1:0)));
+            s=putIni(s,"Graphics","GPUBackend",String.valueOf(p.getInt("backend",0)==1?3:0));
+            s=putIni(s,"Graphics","InflightFrames",String.valueOf(p.getInt("buffer",1)));
+            s=putIni(s,"Graphics","AutoFrameSkip",p.getBoolean("autoFrameskip",false)?"True":"False");
+            s=putIni(s,"Graphics","VSyncInterval",p.getBoolean("vsync",true)?"1":"0");
+            s=putIni(s,"Graphics","MipMap",p.getBoolean("mipmaps",true)?"True":"False");
+            s=putIni(s,"Graphics","TexDeposterize",p.getBoolean("deposterize",false)?"True":"False");
+            s=putIni(s,"Graphics","Smart2DTexFiltering",p.getBoolean("smart2d",false)?"True":"False");
+            s=putIni(s,"Graphics","HardwareTransform",p.getBoolean("hardwareTransform",true)?"True":"False");
+            s=putIni(s,"Graphics","SoftwareSkinning",p.getBoolean("softwareSkinning",true)?"True":"False");
+            s=putIni(s,"Graphics","SkipBufferEffects",p.getBoolean("skipBufferEffects",false)?"True":"False");
+            s=putIni(s,"Graphics","TrueColor",p.getBoolean("trueColor",true)?"True":"False");
+            s=putIni(s,"Sound","GlobalVolume",String.valueOf(p.getInt("volume",8)));
+            s=putIni(s,"General","GameBootAnimation","False");
+            // PPSSPP Screen Rotation: Auto. Android manifest/activity constrain this app
+            // to the two landscape orientations, allowing automatic left/right rotation.
+            s=putIni(s,"General","ScreenRotation","5");
+            s=putIni(s,"Sound","AudioLatency",String.valueOf(p.getInt("latency",2)));
+            // Keep only PPSSPP's native hold-to-unthrottle target enabled. The
+            // rest of its touch overlay stays hidden; our custom pad remains visible.
+            s=putIni(s,"Control","ShowTouchControls","True");
+            s=putIni(s,"Control","TouchButtonHideSeconds","1");
+            s=putIni(s,"Control","ShowTouchCross","False");
+            s=putIni(s,"Control","ShowTouchCircle","False");
+            s=putIni(s,"Control","ShowTouchSquare","False");
+            s=putIni(s,"Control","ShowTouchTriangle","False");
+            s=putIni(s,"Control","ShowTouchDpad","False");
+            s=putIni(s,"Control","ShowTouchStart","False");
+            s=putIni(s,"Control","ShowTouchSelect","False");
+            s=putIni(s,"Control","ShowTouchHome","False");
+            s=putIni(s,"Control","ShowTouchLTrigger","False");
+            s=putIni(s,"Control","ShowTouchRTrigger","False");
+            s=putIni(s,"Control","ShowTouchPause","False");
+            s=putIni(s,"Control","ShowAnalogStick","False");
+            s=putIni(s,"Control","ShowRightAnalogStick","False");
+            s=putIni(s,"Control","ShowTouchUnthrottle","True");
+            s=putIni(s,"Control","UnthrottleKeyX","0.80");
+            s=putIni(s,"Control","UnthrottleKeyY","0.08");
+            s=putIni(s,"Control","UnthrottleKeyScale","0.70");
+            byte[] configBytes=s.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            try(FileOutputStream out=new FileOutputStream(file)){out.write(configBytes);}
+            // PPSSPP builds may resolve the memstick from either app-external or
+            // app-internal storage; keep both SYSTEM config locations synchronized.
+            File internalDir=new File(getFilesDir(),"PSP/SYSTEM");
+            if(!internalDir.exists()) internalDir.mkdirs();
+            File internalFile=new File(internalDir,"ppsspp.ini");
+            if(!internalFile.getCanonicalPath().equals(file.getCanonicalPath())) {
+                try(FileOutputStream out=new FileOutputStream(internalFile)){out.write(configBytes);}
+            }
+        } catch(Exception ignored) {}
+    }
+
+    private String putIni(String source,String section,String key,String value) {
+        String[] lines=source.split("\\r?\\n"); StringBuilder out=new StringBuilder(); boolean in=false,foundSection=false,foundKey=false;
+        for(String line:lines){String t=line.trim(); if(t.startsWith("[")&&t.endsWith("]")){if(in&&!foundKey){out.append(key).append(" = ").append(value).append('\n');foundKey=true;} in=t.equalsIgnoreCase("["+section+"]"); if(in)foundSection=true;}
+            if(in&&t.toLowerCase().startsWith(key.toLowerCase()+" ")){out.append(key).append(" = ").append(value).append('\n');foundKey=true;} else out.append(line).append('\n');}
+        if(!foundSection){out.append('[').append(section).append("]\n");out.append(key).append(" = ").append(value).append('\n');} else if(in&&!foundKey)out.append(key).append(" = ").append(value).append('\n'); return out.toString();
     }
 }
