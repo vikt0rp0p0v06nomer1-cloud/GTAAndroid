@@ -46,19 +46,14 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
         if(!prefs.getBoolean("fullscreen_fill_v1",false)) {
             prefs.edit().putBoolean("stretch",true).putBoolean("fullscreen_fill_v1",true).apply();
         }
-        if(!prefs.getBoolean("midrange_profile_v6",false)) {
+        if(!prefs.getBoolean("midrange_profile_v7",false)) {
             android.content.SharedPreferences.Editor e=prefs.edit();
-            // Adaptive skipping plus VSync and a short GPU queue improve frame pacing.
-            e.putInt("resolution",1)
-             .putInt("anisotropy",0)
-             .putInt("textureScale",0)
-             .putInt("textureType",0)
+            // Frame pacing profile: retain the native render resolution and texture
+            // quality; disable expensive optional MSAA and keep a short GPU queue.
+            e.putInt("anisotropy",0)
              .putInt("msaa",0)
-             .putInt("frameskip",0)
              .putInt("buffer",1)
-             .putInt("textureFilter",0)
-             .putInt("backend",1)
-             .putBoolean("autoFrameskip",true)
+             .putBoolean("autoFrameskip",false)
              .putBoolean("vsync",true)
              .putBoolean("highDepth",false)
              .putBoolean("deposterize",false)
@@ -68,7 +63,7 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
              .putBoolean("softwareSkinning",false)
              .putBoolean("mipmaps",false)
              .putBoolean("trueColor",true)
-             .putBoolean("midrange_profile_v6",true)
+             .putBoolean("midrange_profile_v7",true)
              .apply();
         }
         writeCustomSettings();
@@ -136,8 +131,14 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
     // Block PPSSPP's native pause/stop shortcuts from controllers and Android Back.
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         int code = event.getKeyCode();
-        if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_BUTTON_L2 ||
-            code == KeyEvent.KEYCODE_BUTTON_MODE) return true;
+        if (code == KeyEvent.KEYCODE_BACK) {
+            if(touchPad!=null) {
+                if(event.getAction()==KeyEvent.ACTION_DOWN && event.getRepeatCount()==0) touchPad.systemBackAsTriangle(true);
+                else if(event.getAction()==KeyEvent.ACTION_UP) touchPad.systemBackAsTriangle(false);
+            }
+            return true;
+        }
+        if (code == KeyEvent.KEYCODE_BUTTON_L2 || code == KeyEvent.KEYCODE_BUTTON_MODE) return true;
         return super.dispatchKeyEvent(event);
     }
 
@@ -205,6 +206,7 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
         private int evadeSwipePointer = -1;
         private float evadeSwipeStartX, evadeSwipeStartY;
         private boolean evadeLHeld = false;
+        private boolean evadeSwipeMoved = false;
         private final Handler gestureHandler = new Handler(Looper.getMainLooper());
         private int gesturePointer = -1;
         private int gestureKey = -1;
@@ -529,10 +531,23 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
         private void clearAnalog(){setAnalog(0,0);}
         private void beginEvadeSwipe(int pointer,float x,float y) {
             evadeSwipePointer=pointer; evadeSwipeStartX=x; evadeSwipeStartY=y;
+            evadeSwipeMoved=false;
             key(KeyEvent.KEYCODE_BUTTON_L1,true);
             evadeLHeld=true; setAnalog(0,0);
         }
+        private void pulseCross() {
+            key(KeyEvent.KEYCODE_BUTTON_A,true);
+            gestureHandler.postDelayed(() -> key(KeyEvent.KEYCODE_BUTTON_A,false), 75);
+        }
+        void systemBackAsTriangle(boolean down) {
+            key(KeyEvent.KEYCODE_BUTTON_Y,down);
+        }
         private void updateEvadeSwipe(float x,float y) {
+            if(!evadeSwipeMoved) {
+                float dx=x-evadeSwipeStartX, dy=y-evadeSwipeStartY;
+                float threshold=dp(18);
+                if(dx*dx+dy*dy>threshold*threshold) evadeSwipeMoved=true;
+            }
             float nx=(x-evadeSwipeStartX)/Math.max(dp(52),getWidth()*.17f);
             float ny=(y-evadeSwipeStartY)/Math.max(dp(52),getHeight()*.22f);
             float length=(float)Math.hypot(nx,ny);
@@ -544,11 +559,15 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
             NativeApp.joystickAxis(NativeApp.DEVICE_ID_PAD_0,analogAxes,analogValues,2);
         }
         private void endEvadeSwipe() {
+            boolean tap=!evadeSwipeMoved && evadeSwipePointer>=0;
             if(evadeLHeld) {
                 key(KeyEvent.KEYCODE_BUTTON_L1,false);
                 evadeLHeld=false;
             }
             evadeSwipePointer=-1; clearAnalog();
+            // A stationary touch in the right zone is the Cross action.
+            if(tap) pulseCross();
+            evadeSwipeMoved=false;
         }
 
         @Override public boolean onTouchEvent(MotionEvent e) {
