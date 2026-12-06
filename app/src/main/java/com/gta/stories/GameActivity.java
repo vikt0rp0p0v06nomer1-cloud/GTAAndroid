@@ -217,6 +217,7 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
         private final float[] cameraValues = {0f, 0f};
         private float knobX, knobY, dynamicBaseX=-1f, dynamicBaseY=-1f;
         private float controlsOpacity = 0.82f;
+        private boolean hideLButton = false;
         private final String layoutPrefsName;
 
         TouchPad() {
@@ -227,7 +228,9 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
             String selectedCollectionGame=getSharedPreferences("game", MODE_PRIVATE).getString("selected_game", "chains");
             layoutPrefsName="gta_psp_layout";
             android.content.SharedPreferences prefs = getSharedPreferences(layoutPrefsName, MODE_PRIVATE);
-            controlsOpacity=Math.max(.20f,Math.min(1f,getSharedPreferences("gta_audio_video",MODE_PRIVATE).getFloat("controls_opacity",.82f)));
+            android.content.SharedPreferences controlPrefs=getSharedPreferences("gta_audio_video",MODE_PRIVATE);
+            controlsOpacity=Math.max(.20f,Math.min(1f,controlPrefs.getFloat("controls_opacity",.82f)));
+            hideLButton=controlPrefs.getBoolean("hide_l_button",controlPrefs.getBoolean("hide_lr_buttons",false));
             setAlpha(controlsOpacity);
             String saved = prefs.getString("positions", null);
             if (saved != null) try {
@@ -301,7 +304,7 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
             }
             if (!externalPadConnected || editMode) for (int i=0;i<labels.length;i++) {
                 if (org.ppsspp.ppsspp.BuildConfig.IS_COD && i>=7 && i<=10) continue;
-                if (!editMode && (i==5 || i==6) && getSharedPreferences("gta_audio_video", MODE_PRIVATE).getBoolean("hide_lr_buttons", false)) continue;
+                if (!editMode && i==5 && hideLButton) continue;
                 float x=(i==0 && analogPointer>=0 && dynamicBaseX>=0 ? dynamicBaseX : centers[i][0]*getWidth()), y=(i==0 && analogPointer>=0 && dynamicBaseY>=0 ? dynamicBaseY : centers[i][1]*getHeight()), r=radius(i);
                 boolean actionTexture = i >= 5 && i <= 10;
                 if (actionTexture) {
@@ -483,7 +486,7 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
             int best=-1; float dist=Float.MAX_VALUE;
             for(int i=0;i<centers.length;i++) {
                 if(org.ppsspp.ppsspp.BuildConfig.IS_COD && i>=7 && i<=10) continue;
-                if(!editMode && i==5 && getSharedPreferences("gta_audio_video", MODE_PRIVATE).getBoolean("hide_l_button", false)) continue;
+                if(!editMode && i==5 && hideLButton) continue;
                 float cx=(i==0 && analogPointer>=0 && dynamicBaseX>=0 ? dynamicBaseX : centers[i][0]*getWidth());
                 float cy=(i==0 && analogPointer>=0 && dynamicBaseY>=0 ? dynamicBaseY : centers[i][1]*getHeight());
                 float dx=x-cx, dy=y-cy;
@@ -519,8 +522,8 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
             float ny=(y-evadeSwipeStartY)/Math.max(dp(52),getHeight()*.22f);
             float length=(float)Math.hypot(nx,ny);
             if(length>1f){nx/=length;ny/=length;}
-            // Swipe steers the real PSP analog axes, but leaves the on-screen
-            // stick knob visually centered and stationary.
+            // The right-zone pointer steers the PSP analog axes while L stays held.
+            // The visible left-stick knob remains stationary.
             analogValues[0]=Math.max(-1f,Math.min(1f,nx));
             analogValues[1]=Math.max(-1f,Math.min(1f,ny));
             NativeApp.joystickAxis(NativeApp.DEVICE_ID_PAD_0,analogAxes,analogValues,2);
@@ -609,9 +612,8 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
                     gesturePointer=pid; gestureStartX=x; gestureStartY=y; gestureCurrentX=x; gestureCurrentY=y; gestureMaxDistance=0f; gestureKey=-1; clearCamera();
                     invalidate(); return true;
                 }
-                // On GTA Stories, a swipe that starts
-                // in an unused part of the right half performs L+R and steers
-                // the left stick. Physical on-screen action buttons keep priority.
+                // GTA Stories right-side zone: L is held continuously from touch-down
+                // until that same pointer is released; movement steers the left stick.
                 if(!org.ppsspp.ppsspp.BuildConfig.IS_COD && x>=getWidth()*.56f && hit(x,y)<0 &&
                    !inMenu(x,y) && !inStop(x,y) && !inFastForward(x,y)) {
                     beginEvadeSwipe(pid,x,y); invalidate(); return true;
