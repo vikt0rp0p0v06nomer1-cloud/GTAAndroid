@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-feature android:glEsVersion="0x00020000" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <application android:theme="@android:style/Theme.Material.NoActionBar" android:label="${appLabel}" android:allowBackup="false" android:usesCleartextTraffic="false">
+        <activity android:name="com.gta.stories.GameActivity" android:configChanges="locale|keyboard|keyboardHidden|navigation|uiMode|orientation|screenSize|screenLayout|smallestScreenSize|density" android:theme="@style/ppsspp_style" android:launchMode="singleInstance" android:screenOrientation="sensorLandscape" android:exported="false" />
+        <activity android:name="org.ppsspp.ppsspp.ShortcutActivity" android:screenOrientation="sensorLandscape" android:label="@string/shortcut_name" android:theme="@style/Theme.ShortcutChooser" android:exported="false" />
+        <activity android:name="org.ppsspp.ppsspp.ImageResultProxyActivity" android:screenOrientation="sensorLandscape" android:theme="@style/Theme.ProxyTransparent" android:launchMode="standard" android:exported="false" />
+        <activity android:name="org.ppsspp.ppsspp.DocumentResultProxyActivity" android:screenOrientation="sensorLandscape" android:theme="@style/Theme.ProxyTransparent" android:launchMode="standard" android:exported="false" />
+        <activity android:name="com.gta.stories.MainActivity" android:screenOrientation="sensorLandscape" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+        </activity>
+    </application>
+</manifest>
