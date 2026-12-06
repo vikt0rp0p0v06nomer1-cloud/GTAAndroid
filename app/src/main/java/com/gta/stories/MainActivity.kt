@@ -25,7 +25,7 @@ class MainActivity : Activity() {
             (View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
              View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
 
-        if (org.ppsspp.ppsspp.BuildConfig.IS_DUO) { showCollectionLauncher(); return }
+        if (org.ppsspp.ppsspp.BuildConfig.IS_DUO) { showStartupSplash(); return }
         selectedGame = getSharedPreferences("game", MODE_PRIVATE)
             .getString("uri", null)?.let { Uri.parse(it) }
 
@@ -51,6 +51,51 @@ class MainActivity : Activity() {
 
     private var collectionGame = "lcs"
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
+
+    private fun showStartupSplash() {
+        val root = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER
+            setBackgroundColor(0xff080a0e.toInt())
+        }
+        val title = android.widget.TextView(this).apply {
+            text = "GTA STORIES"
+            setTextColor(0xfff0d7a1.toInt())
+            textSize = 34f
+            typeface = android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD)
+            gravity = android.view.Gravity.CENTER
+            letterSpacing = .12f
+        }
+        root.addView(title, android.widget.LinearLayout.LayoutParams(-1, dp(58)))
+        val subtitle = android.widget.TextView(this).apply {
+            text = "LIBERTY CITY  •  VICE CITY  •  SINDACCO"
+            setTextColor(0xffaeb4bd.toInt())
+            textSize = 10f
+            gravity = android.view.Gravity.CENTER
+            letterSpacing = .14f
+        }
+        root.addView(subtitle, android.widget.LinearLayout.LayoutParams(-1, dp(28)))
+        val progress = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
+            indeterminateTintList = android.content.res.ColorStateList.valueOf(0xffd7a85c.toInt())
+        }
+        val progressLp = android.widget.LinearLayout.LayoutParams(dp(190), dp(3))
+        progressLp.topMargin = dp(25)
+        root.addView(progress, progressLp)
+        val status = android.widget.TextView(this).apply {
+            text = "ЗАГРУЗКА КОЛЛЕКЦИИ…"
+            setTextColor(0xff777f89.toInt())
+            textSize = 9f
+            gravity = android.view.Gravity.CENTER
+        }
+        val statusLp = android.widget.LinearLayout.LayoutParams(-1, dp(30))
+        statusLp.topMargin = dp(9)
+        root.addView(status, statusLp)
+        setContentView(root)
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            if (!isFinishing && !isDestroyed) showCollectionLauncher()
+        }, 1050)
+    }
     private fun showCollectionLauncher() {
         val root = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
