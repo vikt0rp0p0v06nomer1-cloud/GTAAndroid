@@ -34,6 +34,7 @@ import java.util.Map;
 
 public class GameActivity extends PpssppActivity implements InputManager.InputDeviceListener {
     private TouchPad touchPad;
+    private View loadingOverlay;
     private InputManager inputManager;
     private boolean externalPadConnected = false;
 
@@ -165,6 +166,64 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
         if (inputManager != null) inputManager.registerInputDeviceListener(this, null);
         touchPad = new TouchPad();
         addContentView(touchPad, new FrameLayout.LayoutParams(-1, -1, Gravity.TOP | Gravity.START));
+        showGameLoadingOverlay();
+    }
+
+    private void showGameLoadingOverlay() {
+        final FrameLayout overlay = new FrameLayout(this);
+        overlay.setBackgroundColor(Color.rgb(8, 10, 14));
+        android.widget.LinearLayout panel = new android.widget.LinearLayout(this);
+        panel.setOrientation(android.widget.LinearLayout.VERTICAL);
+        panel.setGravity(Gravity.CENTER);
+        TextView title = new TextView(this);
+        title.setText("GTA STORIES");
+        title.setTextColor(0xfff0d7a1);
+        title.setTextSize(30);
+        title.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
+        title.setGravity(Gravity.CENTER);
+        TextView subtitle = new TextView(this);
+        String game = getSharedPreferences("game", MODE_PRIVATE).getString("selected_game", "lcs");
+        subtitle.setText("vcs".equals(game) ? "VICE CITY STORIES" :
+            ("sindacco".equals(game) ? "SINDACCO CHRONICLES" : "LIBERTY CITY STORIES"));
+        subtitle.setTextColor(0xffc6c8cc);
+        subtitle.setTextSize(12);
+        subtitle.setLetterSpacing(.18f);
+        subtitle.setGravity(Gravity.CENTER);
+        android.widget.ProgressBar progress = new android.widget.ProgressBar(this, null,
+            android.R.attr.progressBarStyleHorizontal);
+        progress.setIndeterminate(true);
+        progress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(0xffd7a85c));
+        android.widget.LinearLayout.LayoutParams progressLp =
+            new android.widget.LinearLayout.LayoutParams(dpPx(176), dpPx(3));
+        progressLp.topMargin = dpPx(24);
+        panel.addView(title, new android.widget.LinearLayout.LayoutParams(-1, dpPx(48)));
+        panel.addView(subtitle, new android.widget.LinearLayout.LayoutParams(-1, dpPx(26)));
+        panel.addView(progress, progressLp);
+        TextView status = new TextView(this);
+        status.setText("ЗАГРУЗКА ИГРЫ…");
+        status.setTextColor(0xff858b94);
+        status.setTextSize(9);
+        status.setGravity(Gravity.CENTER);
+        android.widget.LinearLayout.LayoutParams statusLp =
+            new android.widget.LinearLayout.LayoutParams(-1, dpPx(28));
+        statusLp.topMargin = dpPx(10);
+        panel.addView(status, statusLp);
+        overlay.addView(panel, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        loadingOverlay = overlay;
+        addContentView(overlay, new FrameLayout.LayoutParams(-1, -1, Gravity.TOP | Gravity.START));
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            if (loadingOverlay == overlay) {
+                overlay.animate().alpha(0f).setDuration(220).withEndAction(() -> {
+                    if (overlay.getParent() instanceof android.view.ViewGroup)
+                        ((android.view.ViewGroup) overlay.getParent()).removeView(overlay);
+                    loadingOverlay = null;
+                }).start();
+            }
+        }, 1700);
+    }
+
+    private int dpPx(float value) {
+        return (int)(value * getResources().getDisplayMetrics().density + .5f);
     }
 
     @Override public void onDestroy() {
@@ -307,8 +366,8 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
                 if (org.ppsspp.ppsspp.BuildConfig.IS_COD && i>=7 && i<=10) continue;
                 if (!editMode && i==5 && hideLButton) continue;
                 float x=(i==0 && analogPointer>=0 && dynamicBaseX>=0 ? dynamicBaseX : centers[i][0]*getWidth()), y=(i==0 && analogPointer>=0 && dynamicBaseY>=0 ? dynamicBaseY : centers[i][1]*getHeight()), r=radius(i);
-                boolean actionTexture = i >= 5 && i <= 10;
-                if (actionTexture) {
+                boolean texturedButton = i >= 1 && i <= 12;
+                if (texturedButton) {
                     p.setStyle(Paint.Style.FILL);
                     int texture=textures[i];
                     if(i==9 || i==10) {
@@ -345,17 +404,30 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
                         p.setStyle(Paint.Style.FILL); p.setColor(0x55d52d2d);
                         c.drawCircle(x,y,r-dp(5),p);
                     }
-                    drawActionIcon(c,i,x,y,r*(pressed ? .91f : 1f),texture);
+                    if (i >= 5 && i <= 10) {
+                        drawActionIcon(c,i,x,y,r*(pressed ? .91f : 1f),texture);
+                    }
                 } else {
-                    p.setStyle(Paint.Style.FILL); p.setColor(Color.argb(editMode?190:105,30,35,45)); c.drawCircle(x,y,r,p);
-                    p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(2)); p.setColor(editMode && selected==i ? Color.YELLOW : Color.argb(190,225,215,195)); c.drawCircle(x,y,r,p);
+                    p.setStyle(Paint.Style.FILL); p.setColor(0xff10151c); c.drawCircle(x,y,r,p);
+                    p.setColor(0xff39434d); c.drawCircle(x-r*.12f,y-r*.16f,r*.78f,p);
+                    p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(2.2f));
+                    p.setColor(editMode && selected==i ? Color.YELLOW : 0xffaeb7bf); c.drawCircle(x,y,r-dp(1),p);
+                    p.setStrokeWidth(dp(1)); p.setColor(0xff596775); c.drawCircle(x,y,r-dp(4),p);
+                    p.setStyle(Paint.Style.FILL);
                 }
-                if (!actionTexture) {
+                if (i==0) {
+                    p.setStyle(Paint.Style.FILL); p.setColor(0xff202832);
+                    c.drawCircle(x,y,r*.69f,p);
+                    p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(1.5f)); p.setColor(0xffb9c1c8);
+                    c.drawCircle(x,y,r*.69f,p);
+                    p.setStyle(Paint.Style.FILL); p.setColor(0xffd1d5d8);
+                    c.drawCircle(x+knobX*dp(22),y+knobY*dp(22),dp(15),p);
+                    p.setColor(0xff59636d); c.drawCircle(x+knobX*dp(22)-dp(3),y+knobY*dp(22)-dp(4),dp(7),p);
+                } else if (!(i>=5 && i<=10)) {
                     p.setStyle(Paint.Style.FILL); p.setColor(Color.WHITE); p.setTypeface(Typeface.DEFAULT_BOLD);
                     p.setTextAlign(Paint.Align.CENTER); p.setTextSize(dp(i==0?10:14)); c.drawText(labels[i],x,y+dp(5),p);
                 }
-                if (i==0) { p.setColor(Color.argb(210,245,190,95)); c.drawCircle(x+knobX*dp(22),y+knobY*dp(22),dp(15),p); p.setColor(Color.WHITE); }
-            }
+             }
             if (org.ppsspp.ppsspp.BuildConfig.IS_COD && editMode) drawSwipeActionZone(c);
             p.setStyle(Paint.Style.FILL); p.setColor(Color.argb(220,22,26,34));
             c.drawRoundRect(menuX()-dp(36),menuY()-dp(12),menuX()+dp(36),menuY()+dp(12),dp(8),dp(8),p);
@@ -384,11 +456,11 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
                     p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(1)); p.setColor(0xffb68b65);
                     c.drawRoundRect(cx[j]-half,by-bh/2,cx[j]+half,by+bh/2,dp(7),dp(7),p);
                     p.setStyle(Paint.Style.FILL); p.setColor(Color.WHITE); p.setTextSize(dp(8));
-                    String caption=j==0?(grid?"СЕТКА ✓":"СЕТКА ×"):(j==3&&selected>=5&&selected<=10?tools[j]+" "+(textures[selected]+1)+"/3":tools[j]);
+                    String caption=j==0?(grid?"СЕТКА ✓":"СЕТКА ×"):(j==3&&selected>=1&&selected<=12?tools[j]+" "+(textures[selected]+1)+"/3":tools[j]);
                     c.drawText(caption,cx[j],by+dp(3),p);
                 }
                 p.setColor(Color.WHITE); p.setTextSize(dp(10));
-                String selectedName=selected==13?("ВЫБРАНО: ЗОНА КАМЕРЫ  •  "+Math.round(swipeScale*100)+"%  •  ПЕРЕТАЩИ ЕЁ"):(selected>=0?("ВЫБРАНО: "+editorNames[selected]+"  •  "+Math.round(sizes[selected]*100)+"%  •  "+(selected>=5&&selected<=10?("ТЕКСТУРА "+(textures[selected]+1)+"/3"):"СТАНДАРТ")):"ВЫБЕРИ КНОПКУ ИЛИ ЗОНУ СВАЙПА");
+                String selectedName=selected==13?("ВЫБРАНО: ЗОНА КАМЕРЫ  •  "+Math.round(swipeScale*100)+"%  •  ПЕРЕТАЩИ ЕЁ"):(selected>=0?("ВЫБРАНО: "+editorNames[selected]+"  •  "+Math.round(sizes[selected]*100)+"%  •  "+(selected>=1&&selected<=12?("ТЕКСТУРА "+(textures[selected]+1)+"/3"):"ТЕКСТУРА СТИКА")):"ВЫБЕРИ КНОПКУ ИЛИ ЗОНУ СВАЙПА");
                 c.drawText(selectedName,getWidth()/2f,dp(61),p);
             }
         }
@@ -581,7 +653,7 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
                         else if(tool==1 && selected>=0 && selected<centers.length) sizes[selected]=Math.max(.60f,sizes[selected]-.10f);
                         else if(tool==2 && selected==13) swipeScale=Math.min(1.50f,swipeScale+.10f);
                         else if(tool==2 && selected>=0 && selected<centers.length) sizes[selected]=Math.min(1.65f,sizes[selected]+.10f);
-                        else if(tool==3 && selected>=5 && selected<=10) textures[selected]=(textures[selected]+1)%3;
+                        else if(tool==3 && selected>=1 && selected<=12) textures[selected]=(textures[selected]+1)%3;
                         else if(tool==4) {
                             if(selected==13) { swipeCenterX=.75f; swipeCenterY=.55f; swipeScale=1f; }
                             else if(selected>=0 && selected<centers.length) { centers[selected][0]=defaults[selected][0]; centers[selected][1]=defaults[selected][1]; sizes[selected]=1f; textures[selected]=0; }
