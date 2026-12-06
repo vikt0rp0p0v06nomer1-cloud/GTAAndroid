@@ -1,0 +1,81 @@
+name: Build GTA Stories Collection APKs
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-engine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Engine revision
+        id: engine
+        run: echo "sha=$(git -C third_party/ppsspp rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.9.2'
+      - name: Install Android SDK and NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;29.0.14206865" "cmake;3.22.1"
+      - name: Build PPSSPP native engine
+        run: |
+          sed -i 's/compileSdk = 37/compileSdk = 35/; s/targetSdk = 37/targetSdk = 35/' third_party/ppsspp/android/build.gradle.kts
+          cd third_party/ppsspp
+          ./gradlew --no-daemon -PANDROID_VERSION_CODE=10000 -PANDROID_VERSION_NAME=1.0.0 :android:assembleNormalDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GTAStories-PPSSPP-Engine
+          path: third_party/ppsspp/android/build/outputs/apk/normal/debug/*.apk
+          if-no-files-found: error
+  build-launchers:
+    needs: build-engine
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        flavor: [lcs, vcs, sindacco]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Install Android SDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+      - uses: actions/download-artifact@v4
+        with:
+          name: GTAStories-PPSSPP-Engine
+          path: engine-apk
+      - name: Extract PPSSPP native libraries
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/jniLibs
+          APK="$(find engine-apk -name '*.apk' -print -quit)"
+          unzip -Z1 "$APK" | grep -E '^lib/[^/]+/[^/]+[.]so$' | while read -r entry; do
+            abi="$(echo "$entry" | cut -d/ -f2)"
+            mkdir -p "app/src/main/jniLibs/$abi"
+            unzip -p "$APK" "$entry" > "app/src/main/jniLibs/$abi/$(basename "$entry")"
+          done
+          test -f app/src/main/jniLibs/arm64-v8a/libppsspp_jni.so
+      - name: Build selected GTA launcher
+        run: gradle --no-daemon :app:assemble${{ matrix.flavor }}Debug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GTA-Stories-${{ matrix.flavor }}-APK
+          path: app/build/outputs/apk/${{ matrix.flavor }}/debug/*.apk
+          if-no-files-found: error
