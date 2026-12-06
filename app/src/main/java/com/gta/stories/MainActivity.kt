@@ -215,8 +215,8 @@ class MainActivity : Activity() {
         val stretch = toggle("Заполнять весь экран", "stretch", true)
         val immersive = toggle("Скрывать системные панели", "immersive", true)
         val fps = toggle("Показывать FPS", "showFps", false)
-        val hideLR = android.widget.CheckBox(this).apply { text = "Скрыть L и R"; isChecked = buttonPrefs.getBoolean("hide_lr_buttons", false) }
-        root.addView(hideLR)
+        val hideL = android.widget.CheckBox(this).apply { text = "Скрыть L"; isChecked = buttonPrefs.getBoolean("hide_l_button", buttonPrefs.getBoolean("hide_lr_buttons", false)) }
+        root.addView(hideL)
         val note = android.widget.TextView(this).apply {
             text =  "Раскладка кнопок, их размер и расположение редактируются во время игры через кнопку «МЕНЮ». Настройки управления сохраняются локально."
             textSize = 11f; setTextColor(0xff777777.toInt()); setPadding(0,dp(8),0,0)
@@ -232,7 +232,7 @@ class MainActivity : Activity() {
                     .putBoolean("immersive", immersive.isChecked)
                     .putBoolean("showFps", fps.isChecked)
                     .apply()
-                buttonPrefs.edit().putFloat("controls_opacity", (opacity.progress + 20) / 100f).putBoolean("hide_lr_buttons", hideLR.isChecked).apply()
+                buttonPrefs.edit().putFloat("controls_opacity", (opacity.progress + 20) / 100f).putBoolean("hide_l_button", hideL.isChecked).apply()
                 layoutPrefs.edit().putBoolean("shared_game_layout", true).apply()
             }
             .setNegativeButton("ОТМЕНА", null)
