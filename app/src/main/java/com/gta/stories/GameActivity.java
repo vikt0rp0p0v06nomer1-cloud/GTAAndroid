@@ -373,9 +373,12 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
                     if(i==9 || i==10) {
                         // Restored official-mobile-port look for Cross and Square:
                         // translucent charcoal glass, thin game-specific rim, crisp ivory glyph.
-                        p.setStyle(Paint.Style.FILL); p.setColor(0x8a090d12); c.drawCircle(x,y,r,p);
+                        p.setStyle(Paint.Style.FILL);
+                        p.setColor(texture==1?0x9a18232d:(texture==2?0x9a302115:0x8a090d12));
+                        c.drawCircle(x,y,r,p);
                         p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(1.7f));
-                        p.setColor(editMode && selected==i ? Color.YELLOW : gameAccent);
+                        int actionRim=texture==1?0xff9eb4c6:(texture==2?0xffd0a15b:gameAccent);
+                        p.setColor(editMode && selected==i ? Color.YELLOW : actionRim);
                         c.drawCircle(x,y,r-dp(1),p);
                         p.setStrokeWidth(dp(.8f)); p.setColor(0x99f2f4f5);
                         c.drawCircle(x,y,r-dp(4),p);
@@ -416,9 +419,12 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
                     p.setStyle(Paint.Style.FILL);
                 }
                 if (i==0) {
-                    p.setStyle(Paint.Style.FILL); p.setColor(0xff202832);
+                    int stickTexture=textures[0];
+                    p.setStyle(Paint.Style.FILL);
+                    p.setColor(stickTexture==1?0xff263744:(stickTexture==2?0xff493321:0xff202832));
                     c.drawCircle(x,y,r*.69f,p);
-                    p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(1.5f)); p.setColor(0xffb9c1c8);
+                    p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(1.5f));
+                    p.setColor(stickTexture==1?0xffa9c3d4:(stickTexture==2?0xffd0a15b:0xffb9c1c8));
                     c.drawCircle(x,y,r*.69f,p);
                     p.setStyle(Paint.Style.FILL); p.setColor(0xffd1d5d8);
                     c.drawCircle(x+knobX*dp(22),y+knobY*dp(22),dp(15),p);
@@ -456,11 +462,11 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
                     p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(1)); p.setColor(0xffb68b65);
                     c.drawRoundRect(cx[j]-half,by-bh/2,cx[j]+half,by+bh/2,dp(7),dp(7),p);
                     p.setStyle(Paint.Style.FILL); p.setColor(Color.WHITE); p.setTextSize(dp(8));
-                    String caption=j==0?(grid?"СЕТКА ✓":"СЕТКА ×"):(j==3&&selected>=1&&selected<=12?tools[j]+" "+(textures[selected]+1)+"/3":tools[j]);
+                    String caption=j==0?(grid?"СЕТКА ✓":"СЕТКА ×"):(j==3&&selected>=0&&selected<=12?tools[j]+" "+(textures[selected]+1)+"/3":tools[j]);
                     c.drawText(caption,cx[j],by+dp(3),p);
                 }
                 p.setColor(Color.WHITE); p.setTextSize(dp(10));
-                String selectedName=selected==13?("ВЫБРАНО: ЗОНА КАМЕРЫ  •  "+Math.round(swipeScale*100)+"%  •  ПЕРЕТАЩИ ЕЁ"):(selected>=0?("ВЫБРАНО: "+editorNames[selected]+"  •  "+Math.round(sizes[selected]*100)+"%  •  "+(selected>=1&&selected<=12?("ТЕКСТУРА "+(textures[selected]+1)+"/3"):"ТЕКСТУРА СТИКА")):"ВЫБЕРИ КНОПКУ ИЛИ ЗОНУ СВАЙПА");
+                String selectedName=selected==13?("ВЫБРАНО: ЗОНА КАМЕРЫ  •  "+Math.round(swipeScale*100)+"%  •  ПЕРЕТАЩИ ЕЁ"):(selected>=0?("ВЫБРАНО: "+editorNames[selected]+"  •  "+Math.round(sizes[selected]*100)+"%  •  "+(selected>=0&&selected<=12?("ТЕКСТУРА "+(textures[selected]+1)+"/3"):"ТЕКСТУРА")):"ВЫБЕРИ КНОПКУ ИЛИ ЗОНУ СВАЙПА");
                 c.drawText(selectedName,getWidth()/2f,dp(61),p);
             }
         }
@@ -653,7 +659,7 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
                         else if(tool==1 && selected>=0 && selected<centers.length) sizes[selected]=Math.max(.60f,sizes[selected]-.10f);
                         else if(tool==2 && selected==13) swipeScale=Math.min(1.50f,swipeScale+.10f);
                         else if(tool==2 && selected>=0 && selected<centers.length) sizes[selected]=Math.min(1.65f,sizes[selected]+.10f);
-                        else if(tool==3 && selected>=1 && selected<=12) textures[selected]=(textures[selected]+1)%3;
+                        else if(tool==3 && selected>=0 && selected<=12) textures[selected]=(textures[selected]+1)%3;
                         else if(tool==4) {
                             if(selected==13) { swipeCenterX=.75f; swipeCenterY=.55f; swipeScale=1f; }
                             else if(selected>=0 && selected<centers.length) { centers[selected][0]=defaults[selected][0]; centers[selected][1]=defaults[selected][1]; sizes[selected]=1f; textures[selected]=0; }
