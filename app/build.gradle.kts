@@ -40,5 +40,9 @@ dependencies {
 }
 protobuf {
     protoc { artifact = "com.google.protobuf:protoc:4.36.2" }
-    generateProtoTasks { all().forEach { task -> task.builtins { register("java") { option("lite") } } }
+    generateProtoTasks {
+        all().forEach { task ->
+            task.builtins { register("java") { option("lite") } }
+        }
+    }
 }
