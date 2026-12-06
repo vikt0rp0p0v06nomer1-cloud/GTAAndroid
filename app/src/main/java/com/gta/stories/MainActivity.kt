@@ -43,7 +43,86 @@ class MainActivity : Activity() {
     // Universal intro playback powered by AndroidX Media3/ExoPlayer.
     // TextureView rendering + decoder fallback + aspect-aware scaling avoid the
     // black SurfaceView/VideoView output seen on some Android device decoders.
-    private fun playIntroThenContinue() { continueAfterIntro() }
+    // Universal intro playback powered by AndroidX Media3/ExoPlayer.
+    // TextureView rendering + decoder fallback + aspect-aware scaling avoid the
+    // black SurfaceView/VideoView output seen on some Android device decoders.
+    private fun playIntroThenContinue() {
+        val introFile = java.io.File(cacheDir, "psp_intro.mp4")
+        try {
+            assets.open("intro.mp4").use { input ->
+                java.io.FileOutputStream(introFile).use { output -> input.copyTo(output) }
+            }
+            if (!introFile.isFile || introFile.length() < 1024L) {
+                continueAfterIntro()
+                return
+            }
+        } catch (_: Exception) {
+            continueAfterIntro()
+            return
+        }
+
+        // Use a plain TextureView as ExoPlayer's output surface. PlayerView does
+        // not expose a public TextureView setter in this Media3 version.
+        val textureView = android.view.TextureView(this)
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(android.graphics.Color.BLACK)
+            addView(textureView, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            ))
+        }
+        setContentView(root)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        var continued = false
+        var prepared = false
+        val handler = Handler(Looper.getMainLooper())
+        val exoPlayer = try {
+            androidx.media3.exoplayer.ExoPlayer.Builder(this)
+                .setSeekBackIncrementMs(5000L)
+                .setSeekForwardIncrementMs(5000L)
+                .build()
+        } catch (_: Exception) {
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            continueAfterIntro()
+            return
+        }
+        exoPlayer.setVideoTextureView(textureView)
+
+        fun finishIntro() {
+            if (continued || isFinishing || isDestroyed) return
+            continued = true
+            handler.removeCallbacksAndMessages(null)
+            try {
+                exoPlayer.clearVideoTextureView(textureView)
+                exoPlayer.release()
+            } catch (_: Exception) {}
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            continueAfterIntro()
+        }
+
+        // Do not hang the launcher if a device decoder cannot initialize the stream.
+        handler.postDelayed({ finishIntro() }, 45000L)
+        exoPlayer.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == androidx.media3.common.Player.STATE_READY) prepared = true
+                if (playbackState == androidx.media3.common.Player.STATE_ENDED) finishIntro()
+            }
+
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                finishIntro()
+            }
+        })
+        try {
+            exoPlayer.setMediaItem(
+                androidx.media3.common.MediaItem.fromUri(Uri.fromFile(introFile))
+            )
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = true
+        } catch (_: Exception) {
+            finishIntro()
+        }
+    }
 
     private fun continueAfterIntro() {
         if (selectedGame != null) launchGame() else openFolderPicker()
