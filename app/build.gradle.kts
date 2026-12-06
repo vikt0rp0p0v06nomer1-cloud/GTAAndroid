@@ -15,9 +15,9 @@ android {
     }
     flavorDimensions += "game"
     productFlavors {
-        create("lcs") { dimension = "game"; applicationId = "com.gta.stories.lcs"; manifestPlaceholders["appLabel"] = "GTA Liberty City Stories" }
-        create("vcs") { dimension = "game"; applicationId = "com.gta.stories.vcs"; manifestPlaceholders["appLabel"] = "GTA Vice City Stories" }
-        create("sindacco") { dimension = "game"; applicationId = "com.gta.stories.sindacco"; manifestPlaceholders["appLabel"] = "GTA Sindacco Chronicles" }
+        create("lcs") { dimension = "game"; applicationId = "com.gta.stories.lcs"; manifestPlaceholders["appLabel"] = "GTA Stories Collection"; buildConfigField("boolean", "IS_DUO", "true"); buildConfigField("boolean", "IS_COD", "false"); buildConfigField("boolean", "IS_GHOST", "false") }
+        create("vcs") { dimension = "game"; applicationId = "com.gta.stories.vcs"; manifestPlaceholders["appLabel"] = "GTA Stories Collection"; buildConfigField("boolean", "IS_DUO", "true"); buildConfigField("boolean", "IS_COD", "false"); buildConfigField("boolean", "IS_GHOST", "false") }
+        create("sindacco") { dimension = "game"; applicationId = "com.gta.stories.sindacco"; manifestPlaceholders["appLabel"] = "GTA Stories Collection"; buildConfigField("boolean", "IS_DUO", "true"); buildConfigField("boolean", "IS_COD", "false"); buildConfigField("boolean", "IS_GHOST", "false") }
     }
     buildTypes { release { isMinifyEnabled = false } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
@@ -37,6 +37,8 @@ android {
 dependencies {
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.documentfile:documentfile:1.1.0")
+    implementation("androidx.media3:media3-exoplayer:1.5.1")
+    implementation("androidx.media3:media3-ui:1.5.1")
     implementation("com.google.protobuf:protobuf-javalite:4.36.2")
 }
 protobuf {
