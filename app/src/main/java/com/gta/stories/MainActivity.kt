@@ -25,19 +25,13 @@ class MainActivity : Activity() {
             (View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
              View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
 
-        if (org.ppsspp.ppsspp.BuildConfig.IS_DUO) { showStartupSplash(); return }
         selectedGame = getSharedPreferences("game", MODE_PRIVATE)
             .getString("uri", null)?.let { Uri.parse(it) }
-
-        // The bundled intro is shared by both launcher editions.
-        val introPrefs = "gta_audio_video_" + collectionGame
-        val introEnabled = getSharedPreferences(introPrefs, MODE_PRIVATE)
-            .getBoolean("introEnabled", !org.ppsspp.ppsspp.BuildConfig.IS_COD)
-        if (!introEnabled) {
-            if (selectedGame != null) launchGame() else openFolderPicker()
-        } else {
-            playIntroThenContinue()
+        if (org.ppsspp.ppsspp.BuildConfig.IS_DUO) {
+            showStartupSplash()
+            return
         }
+        if (selectedGame != null) launchSelectedGameWithIntro() else openFolderPicker()
     }
 
     // Universal intro playback powered by AndroidX Media3/ExoPlayer.
@@ -49,8 +43,11 @@ class MainActivity : Activity() {
     private fun playIntroThenContinue(onFinished: () -> Unit = { continueAfterIntro() }) {
         val introFile = java.io.File(cacheDir, "psp_intro.mp4")
         try {
-            assets.open("intro.mp4").use { input ->
-                java.io.FileOutputStream(introFile).use { output -> input.copyTo(output) }
+            // Copy the bundled video once; subsequent game launches reuse the cached file.
+            if (!introFile.isFile || introFile.length() < 1024L) {
+                assets.open("intro.mp4").use { input ->
+                    java.io.FileOutputStream(introFile).use { output -> input.copyTo(output) }
+                }
             }
             if (!introFile.isFile || introFile.length() < 1024L) {
                 onFinished()
@@ -124,6 +121,14 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun launchSelectedGameWithIntro() {
+        if (selectedGame == null) { openFolderPicker(); return }
+        val prefsName = "gta_audio_video_" + collectionGame
+        val introEnabled = getSharedPreferences(prefsName, MODE_PRIVATE)
+            .getBoolean("introEnabled", true)
+        if (introEnabled) playIntroThenContinue() else launchGame()
+    }
+
     private fun continueAfterIntro() {
         if (selectedGame != null) launchGame() else openFolderPicker()
     }
@@ -171,9 +176,11 @@ class MainActivity : Activity() {
         statusLp.topMargin = dp(9)
         root.addView(status, statusLp)
         setContentView(root)
+        // The launcher splash is not the game intro. The cinematic plays only
+        // after the user selects a specific title and presses PLAY.
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-            if (!isFinishing && !isDestroyed) playIntroThenContinue { showCollectionLauncher() }
-        }, 1050)
+            if (!isFinishing && !isDestroyed) showCollectionLauncher()
+        }, 650)
     }
     private fun showCollectionLauncher() {
         val root = android.widget.LinearLayout(this).apply {
@@ -252,7 +259,7 @@ class MainActivity : Activity() {
                 collectionGame = key
                 selectedGame = getSharedPreferences("game", MODE_PRIVATE).getString("uri_" + key, null)?.let { Uri.parse(it) }
                 getSharedPreferences("game", MODE_PRIVATE).edit().putString("selected_game", key).apply()
-                if (selectedGame != null) playIntroThenContinue() else openFolderPicker()
+                if (selectedGame != null) launchSelectedGameWithIntro() else openFolderPicker()
             }
             val choose = actionButton("ВЫБРАТЬ ISO", false, accent)
             val chooseLp = android.widget.LinearLayout.LayoutParams(-1, dp(42))
@@ -437,7 +444,7 @@ class MainActivity : Activity() {
                         .putString("uri_" + collectionGame, gameUri.toString())
                         .putString("uri", gameUri.toString())
                         .putString("selected_game", collectionGame).apply()
-                    if (org.ppsspp.ppsspp.BuildConfig.IS_DUO) playIntroThenContinue() else launchGame()
+                    launchSelectedGameWithIntro()
                 } else {
                     Toast.makeText(this, "В папке не найден ISO / CSO / PBP", Toast.LENGTH_LONG).show()
                     openFolderPicker()
