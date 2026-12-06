@@ -39,29 +39,29 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
     private boolean externalPadConnected = false;
 
     private void preparePpssppConfig() {
-        // v5 throughput profile: adaptive frame pacing and a deeper GPU queue
-        // help mid-range devices sustain speed under demanding scenes.
+        // Mid-range profile: adaptive frame pacing without lowering render resolution
+        // or texture/depth quality. A one-frame queue also reduces input latency.
         android.content.SharedPreferences prefs=getSharedPreferences(org.ppsspp.ppsspp.BuildConfig.IS_DUO ? "gta_audio_video_" + getSharedPreferences("game", MODE_PRIVATE).getString("selected_game", "chains") : "gta_audio_video",MODE_PRIVATE);
         // One-time migration: fill the complete landscape viewport by default.
         // Users can still disable stretching later from the in-game settings.
         if(!prefs.getBoolean("fullscreen_fill_v1",false)) {
             prefs.edit().putBoolean("stretch",true).putBoolean("fullscreen_fill_v1",true).apply();
         }
-        if(!prefs.getBoolean("midrange_profile_v7",false)) {
+        if(!prefs.getBoolean("midrange_profile_v8",false)) {
             android.content.SharedPreferences.Editor e=prefs.edit();
-            // Frame pacing profile: retain the native render resolution and texture
-            // quality; disable expensive optional MSAA and keep a short GPU queue.
+            // Keep full texture/depth quality and native resolution. Disable optional MSAA;
+            // let PPSSPP skip presentation frames only when the device falls behind.
             e.putInt("anisotropy",0)
              .putInt("msaa",0)
              .putInt("buffer",1)
-             .putBoolean("autoFrameskip",false)
+             .putBoolean("autoFrameskip",true)
              .putBoolean("vsync",true)
              .putBoolean("highDepth",true)
              .putBoolean("hardwareTransform",true)
              .putBoolean("softwareSkinning",false)
              .putBoolean("mipmaps",true)
              .putBoolean("trueColor",true)
-             .putBoolean("midrange_profile_v7",true)
+             .putBoolean("midrange_profile_v8",true)
              .apply();
         }
         writeCustomSettings();
