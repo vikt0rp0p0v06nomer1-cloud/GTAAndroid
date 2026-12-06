@@ -28,6 +28,7 @@ android {
             java.srcDir("../third_party/ppsspp/android/src")
             aidl.srcDir("../third_party/ppsspp/android/src")
             res.srcDir("../third_party/ppsspp/android/res")
+            res.srcDir("../third_party/ppsspp/android/normal/res")
             res.srcDir("../third_party/ppsspp/android/src/main/res")
             assets.srcDir("../third_party/ppsspp/assets")
         }
