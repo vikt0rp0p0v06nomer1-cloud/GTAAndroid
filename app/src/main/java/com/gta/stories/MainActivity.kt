@@ -43,9 +43,9 @@ class MainActivity : Activity() {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = 17 }
         root.addView(row, LinearLayout.LayoutParams(-1, 0, 1f))
         val games = listOf(
-            Triple("lcs", "LIBERTY CITY\nSTORIES", intArrayOf(0xff4a1018,0xff10090d)),
-            Triple("vcs", "VICE CITY\nSTORIES", intArrayOf(0xff31313b,0xff15151c)),
-            Triple("sindacco", "SINDACCO\nCHRONICLES", intArrayOf(0xff4a3b0b,0xff171409))
+            Triple("lcs", "LIBERTY CITY\nSTORIES", intArrayOf(0xff4a1018.toInt(),0xff10090d.toInt())),
+            Triple("vcs", "VICE CITY\nSTORIES", intArrayOf(0xff31313b.toInt(),0xff15151c.toInt())),
+            Triple("sindacco", "SINDACCO\nCHRONICLES", intArrayOf(0xff4a3b0b.toInt(),0xff171409.toInt()))
         )
         games.forEach { (key, name, colors) ->
             val panel = LinearLayout(this).apply {
