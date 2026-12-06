@@ -46,18 +46,18 @@ class MainActivity : Activity() {
     // Universal intro playback powered by AndroidX Media3/ExoPlayer.
     // TextureView rendering + decoder fallback + aspect-aware scaling avoid the
     // black SurfaceView/VideoView output seen on some Android device decoders.
-    private fun playIntroThenContinue() {
+    private fun playIntroThenContinue(onFinished: () -> Unit = { continueAfterIntro() }) {
         val introFile = java.io.File(cacheDir, "psp_intro.mp4")
         try {
             assets.open("intro.mp4").use { input ->
                 java.io.FileOutputStream(introFile).use { output -> input.copyTo(output) }
             }
             if (!introFile.isFile || introFile.length() < 1024L) {
-                continueAfterIntro()
+                onFinished()
                 return
             }
         } catch (_: Exception) {
-            continueAfterIntro()
+            onFinished()
             return
         }
 
@@ -84,7 +84,7 @@ class MainActivity : Activity() {
                 .build()
         } catch (_: Exception) {
             window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            continueAfterIntro()
+            onFinished()
             return
         }
         exoPlayer.setVideoTextureView(textureView)
@@ -98,7 +98,7 @@ class MainActivity : Activity() {
                 exoPlayer.release()
             } catch (_: Exception) {}
             window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            continueAfterIntro()
+            onFinished()
         }
 
         // Do not hang the launcher if a device decoder cannot initialize the stream.
@@ -172,7 +172,7 @@ class MainActivity : Activity() {
         root.addView(status, statusLp)
         setContentView(root)
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-            if (!isFinishing && !isDestroyed) showCollectionLauncher()
+            if (!isFinishing && !isDestroyed) playIntroThenContinue { showCollectionLauncher() }
         }, 1050)
     }
     private fun showCollectionLauncher() {
