@@ -218,6 +218,7 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
         private float knobX, knobY, dynamicBaseX=-1f, dynamicBaseY=-1f;
         private float controlsOpacity = 0.82f;
         private boolean hideLButton = false;
+        private int gameAccent = 0xffd13d43;
         private final String layoutPrefsName;
 
         TouchPad() {
@@ -225,7 +226,8 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
             setBackgroundColor(Color.TRANSPARENT);
             // The activity window is already hardware accelerated; avoid a full-screen offscreen layer.
             for (int i=0;i<centers.length;i++) { centers[i][0]=defaults[i][0]; centers[i][1]=defaults[i][1]; sizes[i]=1f; }
-            String selectedCollectionGame=getSharedPreferences("game", MODE_PRIVATE).getString("selected_game", "chains");
+            String selectedCollectionGame=getSharedPreferences("game", MODE_PRIVATE).getString("selected_game", "lcs");
+            gameAccent="vcs".equals(selectedCollectionGame)?0xff75d6e5:("sindacco".equals(selectedCollectionGame)?0xffe1bd45:0xffd13d43);
             layoutPrefsName="gta_psp_layout";
             android.content.SharedPreferences prefs = getSharedPreferences(layoutPrefsName, MODE_PRIVATE);
             android.content.SharedPreferences controlPrefs=getSharedPreferences("gta_audio_video",MODE_PRIVATE);
@@ -310,20 +312,33 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
                 if (actionTexture) {
                     p.setStyle(Paint.Style.FILL);
                     int texture=textures[i];
-                    int top=texture==1?0xff555b63:(texture==2?0xff66503a:0xff45403d);
-                    int mid=texture==1?0xff202a35:(texture==2?0xff34251b:0xff171719);
-                    int edge=texture==1?0xff080d14:(texture==2?0xff120d09:0xff08090b);
-                    // Avoid allocating a RadialGradient for every button on every frame.
-                    p.setColor(mid); c.drawCircle(x,y,r,p);
-                    p.setColor(top); c.drawCircle(x-r*.22f,y-r*.28f,r*.56f,p);
-                    p.setColor(edge); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(1.2f)); c.drawCircle(x,y,r-dp(2),p);
-                    p.setStyle(Paint.Style.FILL);
-                    p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(2.2f));
-                    int trim=texture==1?0xff9eb4c6:(texture==2?0xffd0a15b:0xffaaa39a);
-                    p.setColor(editMode && selected==i ? Color.YELLOW : trim); c.drawCircle(x,y,r-dp(1),p);
-                    p.setStrokeWidth(dp(1)); p.setColor(texture==1?0xff42627a:(texture==2?0xffa86d31:0xff7e2427)); c.drawCircle(x,y,r-dp(4),p);
-                    p.setStyle(Paint.Style.FILL); p.setColor(0x18ffffff);
-                    c.drawCircle(x-r*.16f,y-r*.22f,r*.48f,p);
+                    if(i==9 || i==10) {
+                        // Restored official-mobile-port look for Cross and Square:
+                        // translucent charcoal glass, thin game-specific rim, crisp ivory glyph.
+                        p.setStyle(Paint.Style.FILL); p.setColor(0x8a090d12); c.drawCircle(x,y,r,p);
+                        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(1.7f));
+                        p.setColor(editMode && selected==i ? Color.YELLOW : gameAccent);
+                        c.drawCircle(x,y,r-dp(1),p);
+                        p.setStrokeWidth(dp(.8f)); p.setColor(0x99f2f4f5);
+                        c.drawCircle(x,y,r-dp(4),p);
+                        p.setStyle(Paint.Style.FILL); p.setColor(0x16ffffff);
+                        c.drawCircle(x-r*.18f,y-r*.24f,r*.48f,p);
+                    } else {
+                        int top=texture==1?0xff555b63:(texture==2?0xff66503a:0xff45403d);
+                        int mid=texture==1?0xff202a35:(texture==2?0xff34251b:0xff171719);
+                        int edge=texture==1?0xff080d14:(texture==2?0xff120d09:0xff08090b);
+                        // Avoid allocating a RadialGradient for every button on every frame.
+                        p.setColor(mid); c.drawCircle(x,y,r,p);
+                        p.setColor(top); c.drawCircle(x-r*.22f,y-r*.28f,r*.56f,p);
+                        p.setColor(edge); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(1.2f)); c.drawCircle(x,y,r-dp(2),p);
+                        p.setStyle(Paint.Style.FILL);
+                        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(2.2f));
+                        int trim=texture==1?0xff9eb4c6:(texture==2?0xffd0a15b:0xffaaa39a);
+                        p.setColor(editMode && selected==i ? Color.YELLOW : trim); c.drawCircle(x,y,r-dp(1),p);
+                        p.setStrokeWidth(dp(1)); p.setColor(texture==1?0xff42627a:(texture==2?0xffa86d31:0xff7e2427)); c.drawCircle(x,y,r-dp(4),p);
+                        p.setStyle(Paint.Style.FILL); p.setColor(0x18ffffff);
+                        c.drawCircle(x-r*.16f,y-r*.22f,r*.48f,p);
+                    }
                     boolean pressed = held.containsValue(keys[i]);
                     if (pressed) {
                         p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(3));
@@ -389,7 +404,7 @@ public class GameActivity extends PpssppActivity implements InputManager.InputDe
             p.setStrokeJoin(Paint.Join.ROUND);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(3.2f);
-            p.setColor(texture==1?0xffd5e2ec:(texture==2?0xffffd28a:0xfff2eee8));
+            p.setColor((index==9 || index==10)?0xfff5f5f2:(texture==1?0xffd5e2ec:(texture==2?0xffffd28a:0xfff2eee8)));
             if(index==5) { // L: eye mark
                 android.graphics.Path eye=new android.graphics.Path();
                 eye.moveTo(-17,0); eye.quadTo(0,-17,17,0); eye.quadTo(0,17,-17,0);
