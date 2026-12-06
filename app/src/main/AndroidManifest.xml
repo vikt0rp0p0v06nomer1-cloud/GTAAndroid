@@ -1,12 +1,40 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-feature android:glEsVersion="0x00020000" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
-    <application android:theme="@android:style/Theme.Material.NoActionBar" android:label="${appLabel}" android:allowBackup="false" android:usesCleartextTraffic="false">
-        <activity android:name="com.gta.stories.GameActivity" android:configChanges="locale|keyboard|keyboardHidden|navigation|uiMode|orientation|screenSize|screenLayout|smallestScreenSize|density" android:theme="@style/ppsspp_style" android:launchMode="singleInstance" android:screenOrientation="sensorLandscape" android:exported="false" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <application
+        android:theme="@android:style/Theme.Material.NoActionBar"
+        android:label="${appLabel}"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:usesCleartextTraffic="false">
+        <activity
+            android:name="com.gta.stories.GameActivity"
+            android:configChanges="locale|keyboard|keyboardHidden|navigation|uiMode|orientation|screenSize|screenLayout|smallestScreenSize|density"
+            android:theme="@style/ppsspp_style"
+            android:launchMode="singleInstance"
+            android:screenOrientation="sensorLandscape"
+            android:resizeableActivity="false"
+            android:exported="false" />
         <activity android:name="org.ppsspp.ppsspp.ShortcutActivity" android:screenOrientation="sensorLandscape" android:label="@string/shortcut_name" android:theme="@style/Theme.ShortcutChooser" android:exported="false" />
         <activity android:name="org.ppsspp.ppsspp.ImageResultProxyActivity" android:screenOrientation="sensorLandscape" android:theme="@style/Theme.ProxyTransparent" android:launchMode="standard" android:exported="false" />
         <activity android:name="org.ppsspp.ppsspp.DocumentResultProxyActivity" android:screenOrientation="sensorLandscape" android:theme="@style/Theme.ProxyTransparent" android:launchMode="standard" android:exported="false" />
-        <activity android:name="com.gta.stories.MainActivity" android:screenOrientation="sensorLandscape" android:exported="true">
+        <receiver android:name="org.ppsspp.ppsspp.AchievementsHostOverrideReceiver" android:exported="false" />
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
+        </provider>
+        <activity android:name="com.gta.stories.MainActivity" android:screenOrientation="sensorLandscape" android:resizeableActivity="false" android:configChanges="locale|keyboard|keyboardHidden|navigation|uiMode|orientation|screenSize|screenLayout|smallestScreenSize|density" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
     </application>
